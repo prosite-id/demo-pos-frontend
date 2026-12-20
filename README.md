@@ -14,6 +14,11 @@ Layar **Cabang & Terminal Kasir** (khusus Owner, `cabang.js`) mengelola cabang d
 - `GET /api/cabang` → `[{id, nama, alamat, aktif}]`; `POST /api/cabang` `{nama, alamat}` → cabang; `PATCH /api/cabang/:id` `{nama?, alamat?, aktif?}` → cabang
 - `GET /api/cabang/:id/terminal` → `[{id, nama, aktif}]`; `POST /api/cabang/:id/terminal` `{nama}` → terminal; `PATCH /api/terminal/:id` `{nama?, aktif?}` → terminal
 
+Layar **Pengguna & PIN Supervisor** (khusus Owner, `pengguna.js`, belum ada di prototipe) mengelola pengguna: daftar, tambah, ubah peran (Kasir / Kepala Toko / Owner), aktif/nonaktif, dan mengatur PIN supervisor Kepala Toko (4–6 digit, dipakai untuk approval void/refund). PIN dan kata sandi hanya dikirim ke server dan tidak disimpan di klien selain di isian formulir. Kontrak API yang diharapkan dari backend (dengan `Authorization: Bearer <token>`; galat 401/403/409/422 ditampilkan sebagai pesan):
+
+- `GET /api/pengguna` → `[{id, nama, username, peran, aktif, punyaPin}]`; `POST /api/pengguna` `{nama, username, password, peran, pin?}` → pengguna (`pin` wajib bila `peran` = `kepala_toko`); `PATCH /api/pengguna/:id` `{peran?, aktif?}` → pengguna
+- `PUT /api/pengguna/:id/pin` `{pin}` → pengguna (hanya Kepala Toko). Server tidak boleh mengembalikan PIN maupun kata sandi.
+
 Pilihan cabang/terminal di halaman login masih daftar tetap (`CABANG`, `TERMINAL` di `auth.js`).
 
 Login memanggil `POST /api/auth/login` (`{username, password, cabang, terminal?}`) dan mengharapkan `{token, pengguna: {nama, peran}}` dengan `peran` = `kasir` | `kepala_toko` | `owner`. Hak akses tetap harus ditegakkan server.

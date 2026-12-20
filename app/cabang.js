@@ -36,7 +36,29 @@ const PESAN_STATUS = {
   403: "Anda tidak memiliki hak akses untuk tindakan ini.",
   404: "Data tidak ditemukan. Muat ulang halaman.",
   409: "Data bentrok dengan data yang sudah ada (mis. nama sudah dipakai).",
+  422: "Data yang dikirim tidak valid. Periksa isian lalu coba lagi.",
 };
+
+// Pemanggil API bersama (dipakai juga oleh pengguna.js): menyertakan token dan
+// mengubah galat jaringan/status menjadi `GalatApi` berpesan bahasa Indonesia.
+export function pemanggilApi({ token, fetchImpl = globalThis.fetch, baseUrl = "" }) {
+  return async function panggil(metode, path, body) {
+    let res;
+    try {
+      res = await fetchImpl(`${baseUrl}${path}`, {
+        method: metode,
+        headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new GalatApi("Tidak dapat terhubung ke server. Coba lagi.", 0);
+    }
+    if (!res.ok) throw new GalatApi(PESAN_STATUS[res.status] ?? "Permintaan gagal. Coba lagi beberapa saat lagi.", res.status);
+    const data = await res.json().catch(() => null);
+    if (data === null) throw new GalatApi("Respons server tidak valid.", res.status);
+    return data;
+  };
+}
 
 function normalisasi(item) {
   if (!item || item.id === undefined || item.id === null || typeof item.nama !== "string") return null;
@@ -53,22 +75,7 @@ function normalisasi(item) {
 //   POST  /api/cabang/:id/terminal    {nama} -> 201 {id, nama, aktif}
 //   PATCH /api/terminal/:id           {nama?, aktif?} -> 200 terminal
 export function klienCabang({ token, fetchImpl = globalThis.fetch, baseUrl = "" }) {
-  async function panggil(metode, path, body) {
-    let res;
-    try {
-      res = await fetchImpl(`${baseUrl}${path}`, {
-        method: metode,
-        headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-    } catch {
-      throw new GalatApi("Tidak dapat terhubung ke server. Coba lagi.", 0);
-    }
-    if (!res.ok) throw new GalatApi(PESAN_STATUS[res.status] ?? "Permintaan gagal. Coba lagi beberapa saat lagi.", res.status);
-    const data = await res.json().catch(() => null);
-    if (data === null) throw new GalatApi("Respons server tidak valid.", res.status);
-    return data;
-  }
+  const panggil = pemanggilApi({ token, fetchImpl, baseUrl });
 
   async function daftar(path) {
     const data = await panggil("GET", path);

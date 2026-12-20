@@ -3,6 +3,7 @@ import {
 } from "./auth.js";
 import { klienCabang, pasangLayarCabang } from "./cabang.js";
 import { panel, peringatan } from "./komponen.js";
+import { klienPengguna, pasangLayarPengguna } from "./pengguna.js";
 
 const $ = (id) => document.getElementById(id);
 const store = window.sessionStorage;
@@ -40,16 +41,15 @@ function renderApp(sesi) {
 
   $("judul-layar").textContent = aktif?.judul ?? "Tidak ada menu";
   $("tujuan-layar").textContent = aktif?.tujuan ?? "Peran ini belum memiliki layar.";
+  const saatSesiBerakhir = () => {
+    hapusSesi(store);
+    location.hash = "";
+    render();
+  };
   if (aktif?.id === "cabang") {
-    pasangLayarCabang({
-      wadah: $("isi-layar"),
-      klien: klienCabang({ token: sesi.token }),
-      saatSesiBerakhir: () => {
-        hapusSesi(store);
-        location.hash = "";
-        render();
-      },
-    });
+    pasangLayarCabang({ wadah: $("isi-layar"), klien: klienCabang({ token: sesi.token }), saatSesiBerakhir });
+  } else if (aktif?.id === "pengguna") {
+    pasangLayarPengguna({ wadah: $("isi-layar"), klien: klienPengguna({ token: sesi.token }), saatSesiBerakhir });
   } else {
     // Isi layar lain dikerjakan task berikutnya dengan komponen dari komponen.js.
     $("isi-layar").innerHTML = aktif ? panel({ isi: peringatan({ teks: "Isi layar ini belum tersedia." }) }) : "";
