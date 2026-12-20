@@ -33,6 +33,15 @@ export function formatWaktu(iso) {
   return `${d.getUTCDate()} ${BULAN[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${dua(d.getUTCHours())}:${dua(d.getUTCMinutes())} WIB`;
 }
 
+// "2025-05-12T02:42:00Z" -> "09:42" (WIB)
+export function formatJam(iso) {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "–";
+  const d = new Date(ms + WIB_MS);
+  const dua = (n) => String(n).padStart(2, "0");
+  return `${dua(d.getUTCHours())}:${dua(d.getUTCMinutes())}`;
+}
+
 const angkaNonNegatif = (v) => {
   const n = Number(v);
   return v !== null && v !== undefined && v !== "" && Number.isFinite(n) && n >= 0 ? n : null;
@@ -158,8 +167,9 @@ export function stateAwal(terminal = "") {
   };
 }
 
-// Memasang layar ke `wadah`. Mengembalikan elemen akar; layar dianggap tidak
-// aktif lagi (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM.
+// Memasang layar ke `wadah`. Mengembalikan {akar, setDitahan}; layar dianggap tidak aktif lagi
+// (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM. `setDitahan(jumlah)` memperbarui
+// hitungan transaksi ditahan pada shift terbuka (tampilan dan konfirmasi tutup shift) saat berubah di layar kasir.
 // `saatShiftBerubah(shift)` dipanggil setiap shift terbuka/tertutup (shift: objek, atau null bila tidak ada
 // shift terbuka); `saatSibuk(bool)` dipanggil saat permintaan ke server mulai/selesai; `peringatanTutup()` mengembalikan kalimat tambahan untuk konfirmasi tutup shift (atau "").
 export function pasangLayarShift({
@@ -273,5 +283,12 @@ export function pasangLayarShift({
   });
 
   jalankan(muat);
-  return akar;
+  return {
+    akar,
+    setDitahan(jumlah) {
+      if (!state.shift || state.shift.ditahan === jumlah) return;
+      state.shift = { ...state.shift, ditahan: jumlah };
+      gambar();
+    },
+  };
 }

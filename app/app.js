@@ -7,6 +7,7 @@ import { panel, peringatan } from "./komponen.js";
 import { klienPengguna, pasangLayarPengguna } from "./pengguna.js";
 import { klienProduk, pasangLayarProduk } from "./produk.js";
 import { klienShift, pasangLayarShift } from "./shift.js";
+import { klienTahan } from "./tahan.js";
 
 const $ = (id) => document.getElementById(id);
 const store = window.sessionStorage;
@@ -61,8 +62,15 @@ function renderApp(sesi) {
     const wadahShift = document.createElement("div");
     wadahKasir.hidden = true;
     $("isi-layar").replaceChildren(wadahKasir, wadahShift);
-    const kasir = pasangLayarKasir({ wadah: wadahKasir, klien: klienKatalog({ token: sesi.token }), saatSesiBerakhir });
-    pasangLayarShift({
+    let layarShift;
+    const kasir = pasangLayarKasir({
+      wadah: wadahKasir,
+      klien: klienKatalog({ token: sesi.token }),
+      klienTahan: klienTahan({ token: sesi.token }),
+      saatSesiBerakhir,
+      saatTahanBerubah: (jumlah) => layarShift?.setDitahan(jumlah),
+    });
+    layarShift = pasangLayarShift({
       wadah: wadahShift,
       klien: klienShift({ token: sesi.token }),
       terminal: sesi.terminal,
@@ -71,7 +79,8 @@ function renderApp(sesi) {
       saatSibuk: (sibuk) => { wadahKasir.inert = sibuk; },
       saatShiftBerubah: (shift) => {
         wadahKasir.hidden = !shift;
-        if (!shift) kasir.kosongkan();
+        if (shift) kasir.muatTahan();
+        else kasir.kosongkan();
       },
       peringatanTutup: () => (kasir.kosong() ? "" : " Keranjang yang belum dibayar akan dikosongkan."),
     });

@@ -1,7 +1,8 @@
 import { GalatApi, pemanggilApi } from "./cabang.js";
 import { esc, formatRupiah, kolom, panel, peringatan, tombol } from "./komponen.js";
+import { MAKS_QTY, panelTahan } from "./tahan.js";
 
-export const MAKS_QTY = 999;
+export { MAKS_QTY };
 export const MAKS_KUERI = 100;
 const POLA_BARCODE = /^\d{8,14}$/;
 const POLA_ANGKA = /^\d+$/;
@@ -94,7 +95,7 @@ function daftarHasil(hasil) {
   return panel({ judul: "Hasil Pencarian", isi: `<ul class="list">${isi}</ul>` });
 }
 
-function tabelKeranjang(keranjang) {
+function tabelKeranjang(keranjang, sibuk) {
   if (!keranjang.length) return peringatan({ teks: "Keranjang masih kosong. Scan barcode atau cari nama barang." });
   const judul = ["Barang", "Harga", "Qty", "Subtotal", "Aksi"];
   const kepala = judul.map((k) => `<th scope="col">${esc(k)}</th>`).join("");
@@ -102,21 +103,23 @@ function tabelKeranjang(keranjang) {
     const sel = [
       esc(b.nama),
       esc(formatRupiah(b.harga)),
-      `<span class="qty">${tombol({ teks: "−", varian: "kecil", label: `Kurangi ${b.nama}`, disabled: b.qty <= 1, data: { aksi: "kurang", id: b.id } })}<b>${esc(b.qty)}</b>${
-        tombol({ teks: "+", varian: "kecil", label: `Tambah ${b.nama}`, disabled: b.qty >= MAKS_QTY, data: { aksi: "tambah", id: b.id } })
+      `<span class="qty">${tombol({ teks: "−", varian: "kecil", label: `Kurangi ${b.nama}`, disabled: sibuk || b.qty <= 1, data: { aksi: "kurang", id: b.id } })}<b>${esc(b.qty)}</b>${
+        tombol({ teks: "+", varian: "kecil", label: `Tambah ${b.nama}`, disabled: sibuk || b.qty >= MAKS_QTY, data: { aksi: "tambah", id: b.id } })
       }</span>`,
       esc(formatRupiah(b.harga * b.qty)),
-      tombol({ teks: "Hapus", varian: "kecil", label: `Hapus ${b.nama}`, data: { aksi: "hapus", id: b.id } }),
+      tombol({ teks: "Hapus", varian: "kecil", label: `Hapus ${b.nama}`, disabled: sibuk, data: { aksi: "hapus", id: b.id } }),
     ];
     return `<tr>${sel.map((s, i) => `<td data-label="${esc(judul[i])}">${s}</td>`).join("")}</tr>`;
   }).join("");
   return `<div class="table-wrap"><table><thead><tr>${kepala}</tr></thead><tbody>${baris}</tbody></table></div>`;
 }
 
-// state: {keranjang, hasil: null|[produk], galat, info, form: {nilai: {kueri, jumlah}, galat: {kueri?, jumlah?}}}
+// state: {keranjang, hasil: null|[produk], galat, info, form: {nilai: {kueri, jumlah}, galat: {kueri?, jumlah?}},
+//         tahanAktif, tahan: null|[transaksi ditahan], tahanGagal, sibuk}
+// Tombol dan daftar transaksi ditahan hanya tampil bila `tahanAktif`; `sibuk` = permintaan tahan/lanjut berjalan.
 // Id kolom tidak boleh bentrok dengan formulir login maupun layar shift.
 export function htmlKasir(state) {
-  const { keranjang, hasil = null, galat = "", info = "", form } = state;
+  const { keranjang, hasil = null, galat = "", info = "", form, tahanAktif = false, tahan = null, tahanGagal = false, sibuk = false } = state;
   const { total, jumlahItem } = ringkasan(keranjang);
   const utama = [];
   if (galat) utama.push(peringatan({ judul: "Gagal", teks: galat }));
@@ -130,21 +133,28 @@ export function htmlKasir(state) {
     }</div><div class="actions">${tombol({ teks: "Tambah", varian: "primary", tipe: "submit" })}</div></form>`,
   }));
   if (hasil?.length) utama.push(daftarHasil(hasil));
-  utama.push(panel({ judul: "Keranjang", isi: tabelKeranjang(keranjang) }));
-  const samping = panel({
+  utama.push(panel({ judul: "Keranjang", isi: tabelKeranjang(keranjang, sibuk) }));
+  const samping = [panel({
     judul: "Total Belanja",
-    isi: `<p class="total">${esc(formatRupiah(total))}</p><p class="muted">${esc(jumlahItem)} item</p>`,
-  });
-  return `<div class="dua-kolom"><div class="blocks">${utama.join("")}</div><div class="blocks">${samping}</div></div>`;
+    isi: `<p class="total">${esc(formatRupiah(total))}</p><p class="muted">${esc(jumlahItem)} item</p>${
+      tahanAktif ? `<div class="actions">${tombol({ teks: "Tahan", label: "Tahan transaksi", disabled: sibuk || !keranjang.length, data: { aksi: "tahan" } })}</div>` : ""
+    }`,
+  })];
+  if (tahanAktif) samping.push(panelTahan({ daftar: tahan, gagal: tahanGagal, bisaLanjut: !keranjang.length, sibuk }));
+  return `<div class="dua-kolom"><div class="blocks">${utama.join("")}</div><div class="blocks">${samping.join("")}</div></div>`;
 }
 
-export function stateAwal() {
+export function stateAwal(tahanAktif = false) {
   return {
     keranjang: [],
     hasil: null,
     galat: "",
     info: "",
     form: { nilai: { kueri: "", jumlah: "1" }, galat: {} },
+    tahanAktif,
+    tahan: null,
+    tahanGagal: false,
+    sibuk: false,
   };
 }
 
@@ -158,13 +168,19 @@ function selektorFokus(el) {
 
 // Memasang layar ke `wadah`. Mengembalikan {akar, kosongkan, kosong}; layar dianggap tidak
 // aktif lagi (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM.
-export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
+// `klienTahan` (opsional, dari tahan.js) mengaktifkan tombol tahan transaksi dan daftar transaksi ditahan;
+// daftar itu baru dimuat lewat `muatTahan()` (dipanggil saat shift terbuka). `saatTahanBerubah(jumlah)`
+// dipanggil setiap jumlah transaksi ditahan berubah.
+export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, saatTahanBerubah }) {
   const akar = wadah.ownerDocument.createElement("div");
   akar.className = "blocks";
   wadah.replaceChildren(akar);
-  let state = stateAwal();
+  const tahanAktif = Boolean(klienTahan);
+  let state = stateAwal(tahanAktif);
   let urutan = 0; // naik tiap pencarian baru: hanya daftar dari pencarian terakhir yang ditampilkan
   let generasi = 0; // naik hanya saat keranjang dikosongkan: respons scan sebelum itu harus dibuang
+  let urutanTahan = 0; // naik tiap daftar ditahan berubah: hanya pemuatan terbaru yang boleh menimpa daftar
+  let menunggu = 0; // jumlah scan yang belum dijawab server: transaksi tidak boleh ditahan selama itu
 
   const bacaIsian = (id) => akar.querySelector(`#${id}`)?.value;
   function simpanIsian() {
@@ -200,6 +216,7 @@ export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
 
   async function proses(kueri, jumlah, giliran) {
     const asal = generasi;
+    menunggu += 1;
     // Layar kasir hanya disembunyikan (tidak dilepas dari DOM) saat shift ditutup, jadi `isConnected` saja tidak cukup.
     const basi = () => !akar.isConnected || asal !== generasi;
     try {
@@ -219,13 +236,140 @@ export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
         return;
       }
       state.galat = err.message;
+    } finally {
+      menunggu -= 1;
     }
     gambar();
   }
 
+  const laporkanTahan = () => {
+    if (Array.isArray(state.tahan)) saatTahanBerubah?.(state.tahan.length);
+  };
+
+  async function muatTahan() {
+    if (!tahanAktif) return;
+    const asal = generasi;
+    urutanTahan += 1;
+    const giliran = urutanTahan;
+    const basi = () => !akar.isConnected || asal !== generasi || giliran !== urutanTahan;
+    state.tahanGagal = false;
+    try {
+      const daftar = await klienTahan.daftar();
+      if (basi()) return;
+      state.tahan = daftar;
+      laporkanTahan();
+    } catch (err) {
+      if (basi()) return;
+      if (err.status === 401) {
+        saatSesiBerakhir();
+        return;
+      }
+      state.tahan = null;
+      state.tahanGagal = true;
+      state.galat = err.message;
+    }
+    gambar();
+  }
+
+  // Menjalankan permintaan tahan/lanjut: keranjang terkunci selama berjalan (agar barang yang
+  // ditambah tidak ikut hilang) dan respons yang terlambat dibuang bila keranjang dikosongkan.
+  // `kerja(basi)` mengembalikan true bila berhasil; sesudah tiap `await` ia harus memeriksa `basi()`.
+  async function denganServer(kerja) {
+    if (state.sibuk || !akar.isConnected) return;
+    const asal = generasi;
+    const basi = () => !akar.isConnected || asal !== generasi;
+    state.sibuk = true;
+    state.galat = "";
+    state.info = "";
+    gambar();
+    let berhasil = false;
+    try {
+      berhasil = await kerja(basi);
+    } catch (err) {
+      if (basi()) return;
+      if (err.status === 401) {
+        saatSesiBerakhir();
+        return;
+      }
+      state.galat = err.message;
+    }
+    if (basi()) return;
+    state.sibuk = false;
+    gambar(berhasil ? "#kasir-cari" : null);
+  }
+
+  // Setelah permintaan tahan/lanjut gagal selain 401, daftar selalu dimuat ulang: server mungkin sudah
+  // mengubahnya sebelum respons hilang/rusak (tahan sudah tersimpan, atau lanjut sudah mengeluarkan transaksi),
+  // dan tanpa itu daftar di layar menyesatkan. Hasil yang tidak pasti (bukan galat 4xx) diberi petunjuk.
+  async function sinkronSetelahGagal(err, petunjuk) {
+    if (err.status !== 401) await muatTahan();
+    const pasti = err.status >= 400 && err.status < 500;
+    return pasti ? err : new GalatApi(`${err.message} ${petunjuk}`, err.status);
+  }
+
+  function tahanKeranjang() {
+    if (!tahanAktif || !state.keranjang.length) return;
+    if (menunggu > 0) {
+      state.galat = "Tunggu pemindaian selesai sebelum menahan transaksi.";
+      return gambar();
+    }
+    return denganServer(async (basi) => {
+      let ditahan;
+      try {
+        ditahan = await klienTahan.tahan(state.keranjang);
+      } catch (err) {
+        throw await sinkronSetelahGagal(err, "Periksa daftar transaksi ditahan sebelum mencoba lagi agar tidak ganda.");
+      }
+      if (basi()) return false;
+      state.keranjang = [];
+      state.hasil = null;
+      state.info = "Transaksi ditahan. Keranjang siap untuk pelanggan berikutnya.";
+      if (Array.isArray(state.tahan)) {
+        urutanTahan += 1;
+        state.tahan = [...state.tahan, ditahan];
+        laporkanTahan();
+      } else {
+        muatTahan();
+      }
+      return true;
+    });
+  }
+
+  function lanjutkan(id) {
+    if (!tahanAktif) return;
+    if (state.keranjang.length || menunggu > 0) {
+      state.galat = "Tahan transaksi saat ini atau hapus semua barang di keranjang dulu.";
+      return gambar();
+    }
+    return denganServer(async (basi) => {
+      let dilanjutkan;
+      try {
+        dilanjutkan = await klienTahan.lanjutkan(id);
+      } catch (err) {
+        const galat = await sinkronSetelahGagal(err, "Daftar sudah dimuat ulang; bila transaksi ini tidak ada lagi di daftar, hubungi Kepala Toko.");
+        if (err.status === 404 || err.status === 409) {
+          throw new GalatApi("Transaksi ditahan ini sudah tidak ada di daftar (mungkin sudah dilanjutkan). Daftar sudah dimuat ulang.", err.status);
+        }
+        throw galat;
+      }
+      if (basi()) return false;
+      state.keranjang = dilanjutkan.item;
+      state.hasil = null;
+      state.info = "Transaksi ditahan dilanjutkan.";
+      if (Array.isArray(state.tahan)) {
+        urutanTahan += 1;
+        state.tahan = state.tahan.filter((t) => t.id !== id);
+        laporkanTahan();
+      } else {
+        muatTahan();
+      }
+      return true;
+    });
+  }
+
   akar.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (e.target.id !== "form-kasir-cari") return;
+    if (e.target.id !== "form-kasir-cari" || state.sibuk) return;
     simpanIsian();
     state.form.galat = validasiCari(state.form.nilai);
     if (Object.keys(state.form.galat).length) return gambar();
@@ -247,7 +391,11 @@ export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
     const el = e.target.closest?.("[data-aksi]");
     if (!el) return;
     const { aksi, id } = el.dataset;
+    if (state.sibuk) return;
     simpanIsian();
+    if (aksi === "tahan") return tahanKeranjang();
+    if (aksi === "lanjut") return lanjutkan(id);
+    if (aksi === "muat-tahan") return muatTahan();
     if (aksi === "pilih") {
       const produk = state.hasil?.find((p) => p.id === id);
       const galat = validasiJumlah(state.form.nilai.jumlah);
@@ -272,10 +420,11 @@ export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
   return {
     akar,
     kosong: () => state.keranjang.length === 0,
+    muatTahan,
     kosongkan() {
       urutan += 1;
       generasi += 1;
-      state = stateAwal();
+      state = stateAwal(tahanAktif);
       // Tanpa `gambar()`: simpanIsian akan menyalin isian lama dari DOM ke state yang baru.
       if (akar.isConnected) akar.innerHTML = htmlKasir(state);
     },
