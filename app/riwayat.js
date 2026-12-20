@@ -13,7 +13,7 @@ const POLA_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 const NAMA_METODE = Object.fromEntries(METODE.map((m) => [m.id, m.judul]));
 
 // "2025-05-12" (tanggal kalender WIB) -> ms UTC tengah malam, atau NaN bila bukan tanggal nyata.
-function msTanggal(nilai) {
+export function msTanggal(nilai) {
   const v = String(nilai ?? "").trim();
   if (!POLA_TANGGAL.test(v)) return NaN;
   const d = new Date(`${v}T00:00:00Z`);

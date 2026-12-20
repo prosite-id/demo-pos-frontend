@@ -3,6 +3,7 @@ import {
 } from "./auth.js";
 import { klienBayar } from "./bayar.js";
 import { klienCabang, pasangLayarCabang } from "./cabang.js";
+import { klienDashboard, pasangLayarDashboard } from "./dashboard.js";
 import { klienKatalog, pasangLayarKasir } from "./keranjang.js";
 import { panel, peringatan } from "./komponen.js";
 import { klienPengguna, pasangLayarPengguna } from "./pengguna.js";
@@ -68,6 +69,13 @@ function renderApp(sesi) {
   }
   if (aktif?.id === "cabang") {
     pasangLayarCabang({ wadah: $("isi-layar"), klien: klienCabang({ token: sesi.token }), saatSesiBerakhir });
+  } else if (aktif?.id === "dashboard") {
+    pasangLayarDashboard({
+      wadah: $("isi-layar"),
+      klien: klienDashboard({ token: sesi.token }),
+      klienCabang: klienCabang({ token: sesi.token }),
+      saatSesiBerakhir,
+    });
   } else if (aktif?.id === "pengguna") {
     pasangLayarPengguna({ wadah: $("isi-layar"), klien: klienPengguna({ token: sesi.token }), saatSesiBerakhir });
   } else if (aktif?.id === "master") {
