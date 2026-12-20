@@ -3,7 +3,7 @@ import test from "node:test";
 import { GalatApi } from "../app/cabang.js";
 import {
   MAKS_QTY, adalahBarcode, cariBarang, hapusItem, htmlKasir, klienKatalog, ringkasan, stateAwal, tambahItem, ubahQty, validasiCari,
-  validasiJumlah,
+  pasangLayarKasir, validasiJumlah,
 } from "../app/keranjang.js";
 
 function fetchPalsu(status, body) {
@@ -154,4 +154,49 @@ test("htmlKasir: hasil pencarian, galat, info, dan nama ter-escape", () => {
   const info = htmlKasir({ ...stateAwal(), info: "Aqua 600ml ditambahkan (2)." });
   assert.match(info, /Aqua 600ml ditambahkan \(2\)\./);
   assert.doesNotMatch(info, /Gagal/);
+});
+
+// DOM minimal: cukup untuk memasang layar dan memicu submit pencarian.
+function layarPalsu(klien) {
+  const pendengar = {};
+  const kolom = { "#kasir-cari": { value: "", focus() {} }, "#kasir-jumlah": { value: "1", focus() {} } };
+  const akar = {
+    className: "",
+    isConnected: true,
+    innerHTML: "",
+    addEventListener: (jenis, fn) => { pendengar[jenis] = fn; },
+    querySelector: (sel) => kolom[sel] ?? null,
+    contains: () => false,
+  };
+  const wadah = { ownerDocument: { createElement: () => akar, activeElement: null }, replaceChildren() {} };
+  const layar = pasangLayarKasir({ wadah, klien, saatSesiBerakhir() {} });
+  const pindai = (barcode) => {
+    kolom["#kasir-cari"].value = barcode;
+    pendengar.submit({ preventDefault() {}, target: { id: "form-kasir-cari" } });
+  };
+  return { layar, akar, pindai };
+}
+
+const giliranBerikutnya = () => new Promise((r) => setImmediate(r));
+
+test("pasangLayarKasir: scan menambah barang ke keranjang", async () => {
+  const { layar, akar, pindai } = layarPalsu({ cari: async () => [indomie] });
+  pindai(indomie.barcode);
+  await giliranBerikutnya();
+  assert.equal(layar.kosong(), false);
+  assert.match(akar.innerHTML, /Indomie Goreng 85g/);
+});
+
+test("pasangLayarKasir: respons scan yang terlambat dibuang setelah keranjang dikosongkan", async () => {
+  for (const hasil of [[indomie], [], new GalatApi("Permintaan gagal.", 500)]) {
+    let selesai;
+    const tertunda = new Promise((resolve, tolak) => { selesai = () => (hasil instanceof Error ? tolak(hasil) : resolve(hasil)); });
+    const { layar, akar, pindai } = layarPalsu({ cari: () => tertunda });
+    pindai(indomie.barcode);
+    layar.kosongkan(); // shift ditutup selagi scan berjalan
+    selesai();
+    await giliranBerikutnya();
+    assert.equal(layar.kosong(), true);
+    assert.doesNotMatch(akar.innerHTML, /Indomie Goreng|tidak ditemukan|Permintaan gagal/);
+  }
 });

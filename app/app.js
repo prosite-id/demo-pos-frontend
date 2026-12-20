@@ -67,6 +67,8 @@ function renderApp(sesi) {
       klien: klienShift({ token: sesi.token }),
       terminal: sesi.terminal,
       saatSesiBerakhir,
+      // Keranjang dikunci selama permintaan shift berjalan agar barang yang ditambah tidak ikut terhapus.
+      saatSibuk: (sibuk) => { wadahKasir.inert = sibuk; },
       saatShiftBerubah: (shift) => {
         wadahKasir.hidden = !shift;
         if (!shift) kasir.kosongkan();

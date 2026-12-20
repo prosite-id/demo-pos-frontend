@@ -161,9 +161,9 @@ export function stateAwal(terminal = "") {
 // Memasang layar ke `wadah`. Mengembalikan elemen akar; layar dianggap tidak
 // aktif lagi (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM.
 // `saatShiftBerubah(shift)` dipanggil setiap shift terbuka/tertutup (shift: objek, atau null bila tidak ada
-// shift terbuka); `peringatanTutup()` mengembalikan kalimat tambahan untuk konfirmasi tutup shift (atau "").
+// shift terbuka); `saatSibuk(bool)` dipanggil saat permintaan ke server mulai/selesai; `peringatanTutup()` mengembalikan kalimat tambahan untuk konfirmasi tutup shift (atau "").
 export function pasangLayarShift({
-  wadah, klien, terminal, saatSesiBerakhir, saatShiftBerubah, peringatanTutup = () => "",
+  wadah, klien, terminal, saatSesiBerakhir, saatShiftBerubah, saatSibuk, peringatanTutup = () => "",
   konfirmasi = (t) => globalThis.confirm?.(t) ?? true,
 }) {
   const akar = wadah.ownerDocument.createElement("div");
@@ -204,6 +204,7 @@ export function pasangLayarShift({
     if (state.sibuk || !akar.isConnected) return;
     state.sibuk = true;
     state.galat = "";
+    saatSibuk?.(true);
     gambar();
     try {
       await kerja();
@@ -216,6 +217,7 @@ export function pasangLayarShift({
       state.galat = err.message;
     } finally {
       state.sibuk = false;
+      saatSibuk?.(false);
       gambar();
     }
   }

@@ -163,7 +163,8 @@ export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
   akar.className = "blocks";
   wadah.replaceChildren(akar);
   let state = stateAwal();
-  let urutan = 0;
+  let urutan = 0; // naik tiap pencarian baru: hanya daftar dari pencarian terakhir yang ditampilkan
+  let generasi = 0; // naik hanya saat keranjang dikosongkan: respons scan sebelum itu harus dibuang
 
   const bacaIsian = (id) => akar.querySelector(`#${id}`)?.value;
   function simpanIsian() {
@@ -198,9 +199,12 @@ export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
   }
 
   async function proses(kueri, jumlah, giliran) {
+    const asal = generasi;
+    // Layar kasir hanya disembunyikan (tidak dilepas dari DOM) saat shift ditutup, jadi `isConnected` saja tidak cukup.
+    const basi = () => !akar.isConnected || asal !== generasi;
     try {
       const hasil = await cariBarang(klien, kueri);
-      if (!akar.isConnected) return;
+      if (basi()) return;
       if (hasil.jenis === "item") {
         masukkan(hasil.produk, jumlah);
       } else if (hasil.jenis === "daftar") {
@@ -209,7 +213,7 @@ export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
         state.galat = adalahBarcode(kueri) ? `Barcode ${kueri} tidak ditemukan.` : `Barang "${kueri}" tidak ditemukan.`;
       }
     } catch (err) {
-      if (!akar.isConnected) return;
+      if (basi()) return;
       if (err.status === 401) {
         saatSesiBerakhir();
         return;
@@ -270,6 +274,7 @@ export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
     kosong: () => state.keranjang.length === 0,
     kosongkan() {
       urutan += 1;
+      generasi += 1;
       state = stateAwal();
       // Tanpa `gambar()`: simpanIsian akan menyalin isian lama dari DOM ke state yang baru.
       if (akar.isConnected) akar.innerHTML = htmlKasir(state);
