@@ -160,11 +160,17 @@ export function stateAwal(terminal = "") {
 
 // Memasang layar ke `wadah`. Mengembalikan elemen akar; layar dianggap tidak
 // aktif lagi (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM.
-export function pasangLayarShift({ wadah, klien, terminal, saatSesiBerakhir, konfirmasi = (t) => globalThis.confirm?.(t) ?? true }) {
+// `saatShiftBerubah(shift)` dipanggil setiap shift terbuka/tertutup (shift: objek, atau null bila tidak ada
+// shift terbuka); `peringatanTutup()` mengembalikan kalimat tambahan untuk konfirmasi tutup shift (atau "").
+export function pasangLayarShift({
+  wadah, klien, terminal, saatSesiBerakhir, saatShiftBerubah, peringatanTutup = () => "",
+  konfirmasi = (t) => globalThis.confirm?.(t) ?? true,
+}) {
   const akar = wadah.ownerDocument.createElement("div");
   akar.className = "blocks";
   wadah.replaceChildren(akar);
   const state = stateAwal(terminal);
+  let dilaporkan;
 
   const bacaIsian = (id) => akar.querySelector(`#${id}`)?.value;
   function simpanIsian() {
@@ -183,6 +189,11 @@ export function pasangLayarShift({ wadah, klien, terminal, saatSesiBerakhir, kon
     if (!akar.isConnected) return;
     simpanIsian();
     akar.innerHTML = htmlShift(state);
+    const idTerbuka = state.shift ? state.shift.id : null;
+    if (state.shift !== undefined && idTerbuka !== dilaporkan) {
+      dilaporkan = idTerbuka;
+      saatShiftBerubah?.(state.shift);
+    }
   }
 
   async function muat() {
@@ -242,7 +253,7 @@ export function pasangLayarShift({ wadah, klien, terminal, saatSesiBerakhir, kon
       if (Object.keys(ft.galat).length || !state.shift) return gambar();
       const { id, ditahan } = state.shift;
       const catatan = ditahan > 0 ? ` Masih ada ${ditahan} transaksi ditahan.` : "";
-      if (!konfirmasi(`Tutup shift dengan kas akhir ${formatRupiah(Number(ft.nilai.kasAkhir))}? Shift yang sudah ditutup tidak bisa dibuka lagi.${catatan}`)) return;
+      if (!konfirmasi(`Tutup shift dengan kas akhir ${formatRupiah(Number(ft.nilai.kasAkhir))}? Shift yang sudah ditutup tidak bisa dibuka lagi.${catatan}${peringatanTutup()}`)) return;
       jalankan(async () => {
         let hasil;
         try {
