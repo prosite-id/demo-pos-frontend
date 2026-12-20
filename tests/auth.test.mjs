@@ -29,8 +29,8 @@ test("menu Kepala Toko: approval void/refund, stok, PO", () => {
   assert.deepEqual(judul("kepala_toko"), ["Persetujuan Void/Refund", "Stok & Transfer Antar Cabang", "PO & Penerimaan Barang"]);
 });
 
-test("menu Owner: PO, master produk, cabang & terminal, dashboard", () => {
-  assert.deepEqual(judul("owner"), ["PO & Penerimaan Barang", "Master Produk & Promo", "Cabang & Terminal Kasir", "Dashboard & Laporan Owner"]);
+test("menu Owner: PO, master produk, cabang & terminal, pengguna & PIN, dashboard", () => {
+  assert.deepEqual(judul("owner"), ["PO & Penerimaan Barang", "Master Produk & Promo", "Cabang & Terminal Kasir", "Pengguna & PIN Supervisor", "Dashboard & Laporan Owner"]);
 });
 
 test("peran tidak dikenal tidak mendapat menu", () => {
@@ -39,8 +39,10 @@ test("peran tidak dikenal tidak mendapat menu", () => {
 });
 
 test("kasir tidak boleh mengakses layar owner/kepala toko", () => {
-  for (const id of ["void-refund", "stok", "master", "cabang", "dashboard"]) assert.equal(bolehAkses("kasir", id), false);
+  for (const id of ["void-refund", "stok", "master", "cabang", "pengguna", "dashboard"]) assert.equal(bolehAkses("kasir", id), false);
   assert.equal(bolehAkses("kepala_toko", "cabang"), false);
+  assert.equal(bolehAkses("kepala_toko", "pengguna"), false);
+  assert.equal(bolehAkses("owner", "pengguna"), true);
   assert.equal(bolehAkses("owner", "cabang"), true);
   assert.equal(bolehAkses("kasir", "kasir"), true);
 });
