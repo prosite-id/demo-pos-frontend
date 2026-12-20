@@ -1,6 +1,10 @@
 import { buatKunci } from "./bayar.js";
 import { GalatApi, pemanggilApi } from "./cabang.js";
 import { deretanStat, esc, kolom, panel, peringatan, tab, tabel, tombol } from "./komponen.js";
+import {
+  htmlMasuk, htmlOpname, idFisik, itemOpname, pesanMasuk, pesanOpname, pilihId, stateMasukAwal, stateOpnameAwal,
+  tandaMasuk, tandaOpname, validasiMasuk, validasiOpname,
+} from "./penyesuaian.js";
 import { hariIni, validasiFilter } from "./riwayat.js";
 import { formatTanggalJam } from "./struk.js";
 import {
@@ -16,9 +20,16 @@ export const JENIS_MUTASI = Object.freeze({
   transfer_keluar: "Transfer keluar",
 });
 
-const TAB = [{ id: "stok", judul: "Stok Cabang" }, { id: "mutasi", judul: "Riwayat Mutasi" }];
+const TAB_STOK = { id: "stok", judul: "Stok Cabang" };
+const TAB_PENYESUAIAN = [{ id: "masuk", judul: "Stok Masuk" }, { id: "opname", judul: "Stok Opname" }];
+const TAB_MUTASI = { id: "mutasi", judul: "Riwayat Mutasi" };
 const TAB_TRANSFER = { id: "transfer", judul: "Transfer Stok" };
-const daftarTab = (state) => (state.transferAktif ? [...TAB, TAB_TRANSFER] : TAB);
+const daftarTab = (state) => [
+  TAB_STOK,
+  ...(state.penyesuaianAktif ? TAB_PENYESUAIAN : []),
+  TAB_MUTASI,
+  ...(state.transferAktif ? [TAB_TRANSFER] : []),
+];
 
 export const adalahJenis = (nilai) => Object.hasOwn(JENIS_MUTASI, nilai);
 export const dibawahMinimum = (s) => s.stok < s.stokMin;
@@ -176,7 +187,9 @@ function htmlMutasi(state) {
 
 // state: {tab, stok: null|[], mutasi: null|[], cabang, galat, info, sibuk, form: {dari, sampai, jenis, cari},
 //         terapan: filter mutasi yang sedang tampil, galatForm,
-//         transferAktif: tab Transfer Stok tersedia, transfer: stateTransferAwal() (lihat transfer.js)}
+//         transferAktif: tab Transfer Stok tersedia, transfer: stateTransferAwal() (lihat transfer.js),
+//         penyesuaianAktif: tab Stok Masuk dan Stok Opname tersedia, masuk: stateMasukAwal(), opname: stateOpnameAwal()
+//         (lihat penyesuaian.js)}
 // Id kolom tidak boleh bentrok dengan formulir login.
 export function htmlStokLayar(state) {
   const blok = [tab({ item: daftarTab(state), aktif: state.tab })];
@@ -184,16 +197,19 @@ export function htmlStokLayar(state) {
   if (state.info) blok.push(peringatan({ teks: state.info }));
   if (state.tab === "mutasi") blok.push(htmlMutasi(state));
   else if (state.tab === "transfer" && state.transferAktif) blok.push(htmlTransfer(state));
+  else if (state.tab === "masuk" && state.penyesuaianAktif) blok.push(htmlMasuk(state));
+  else if (state.tab === "opname" && state.penyesuaianAktif) blok.push(htmlOpname(state));
   else blok.push(htmlStok(state));
   return blok.join("");
 }
 
-export function stateAwal({ cabang = "", sekarang = Date.now(), transferAktif = false } = {}) {
+export function stateAwal({ cabang = "", sekarang = Date.now(), transferAktif = false, penyesuaianAktif = false } = {}) {
   const hari = hariIni(sekarang);
   const form = { dari: hari, sampai: hari, jenis: "", cari: "" };
   return {
     tab: "stok", stok: null, mutasi: null, cabang, galat: "", info: "", sibuk: false, form, terapan: { ...form }, galatForm: {},
     transferAktif, transfer: stateTransferAwal(),
+    penyesuaianAktif, masuk: stateMasukAwal(), opname: stateOpnameAwal(),
   };
 }
 
@@ -201,16 +217,27 @@ export function stateAwal({ cabang = "", sekarang = Date.now(), transferAktif = 
 // (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM.
 // `profil` ({cabang}) hanya untuk judul dan peringatan. `klienTransfer` (opsional, dari transfer.js)
 // mengaktifkan tab Transfer Stok; kirim dan terima meminta `konfirmasi` karena mengubah stok.
+// `klienPenyesuaian` (opsional, dari penyesuaian.js) mengaktifkan tab Stok Masuk dan Stok Opname; mencatatnya
+// juga meminta `konfirmasi`.
 export function pasangLayarStok({
-  wadah, klien, klienTransfer, profil = {}, sekarang = Date.now, saatSesiBerakhir,
+  wadah, klien, klienTransfer, klienPenyesuaian, profil = {}, sekarang = Date.now, saatSesiBerakhir,
   konfirmasi = (t) => globalThis.confirm?.(t) ?? true,
 }) {
   const akar = wadah.ownerDocument.createElement("div");
   akar.className = "blocks";
   wadah.replaceChildren(akar);
-  const state = stateAwal({ cabang: profil.cabang ?? "", sekarang: sekarang(), transferAktif: Boolean(klienTransfer) });
+  const state = stateAwal({
+    cabang: profil.cabang ?? "", sekarang: sekarang(), transferAktif: Boolean(klienTransfer), penyesuaianAktif: Boolean(klienPenyesuaian),
+  });
 
   const bacaIsian = (id) => akar.querySelector(`#${id}`)?.value;
+  const bacaIsianBarang = (idBarang) => akar.querySelector(pilihId(idFisik(idBarang)))?.value;
+  function kosongkanIsian(selektor) {
+    for (const sel of selektor) {
+      const el = akar.querySelector(sel);
+      if (el) el.value = "";
+    }
+  }
   function simpanIsian() {
     const f = state.form;
     f.dari = bacaIsian("mutasi-dari") ?? f.dari;
@@ -221,6 +248,16 @@ export function pasangLayarStok({
     t.tujuan = bacaIsian("transfer-tujuan") ?? t.tujuan;
     t.barang = bacaIsian("transfer-barang") ?? t.barang;
     t.jumlah = bacaIsian("transfer-jumlah") ?? t.jumlah;
+    const m = state.masuk.form;
+    m.barang = bacaIsian("masuk-barang") ?? m.barang;
+    m.jumlah = bacaIsian("masuk-jumlah") ?? m.jumlah;
+    m.keterangan = bacaIsian("masuk-keterangan") ?? m.keterangan;
+    const o = state.opname;
+    o.catatan = bacaIsian("opname-catatan") ?? o.catatan;
+    for (const s of state.stok ?? []) {
+      const nilai = bacaIsianBarang(s.id);
+      if (nilai !== undefined) o.fisik[s.id] = nilai;
+    }
   }
   function gambar() {
     if (!akar.isConnected) return;
@@ -311,6 +348,103 @@ export function pasangLayarStok({
     });
   }
 
+  // Kunci berlaku seperti pada transfer: isian yang sama memakai kunci yang sama sampai hasilnya pasti.
+  const PESAN_BELUM_PASTI = (apa) => `${apa} sebelumnya belum dipastikan. Kirim ulang dengan isian yang sama, atau periksa Riwayat Mutasi lalu tekan Muat Ulang sebelum mencatat yang baru.`;
+
+  // Muat ulang stok setelah pencatatan berhasil: kegagalannya tidak boleh menutupi hasil yang sudah tercatat.
+  async function muatStokSetelahCatat() {
+    try {
+      await muatStok();
+    } catch (err) {
+      if (err.status === 401) throw err;
+      state.info += " Stok gagal dimuat ulang: tekan Muat Ulang.";
+    }
+  }
+
+  function catatMasuk() {
+    const m = state.masuk;
+    simpanIsian();
+    m.galatForm = validasiMasuk(m.form, { stok: state.stok ?? [] });
+    if (Object.keys(m.galatForm).length) return gambar();
+    const tanda = tandaMasuk(m.form);
+    if (m.tanda && m.tanda !== tanda) {
+      state.galat = PESAN_BELUM_PASTI("Pencatatan");
+      return gambar();
+    }
+    const barang = state.stok.find((s) => s.id === m.form.barang);
+    const jumlah = m.form.jumlah.trim();
+    if (!konfirmasi(`Catat stok masuk ${Number(jumlah)} ${barang.nama}? Stok ${state.cabang || "cabang ini"} langsung bertambah.`)) return gambar();
+    jalankan(async () => {
+      let hasil;
+      try {
+        hasil = await klienPenyesuaian.catatMasuk({ kunci: m.kunci, produkId: barang.id, jumlah, keterangan: m.form.keterangan });
+      } catch (err) {
+        if (err.status === 401) throw err;
+        if (tidakPasti(err.status)) {
+          m.tanda = tanda;
+        } else {
+          m.kunci = buatKunci();
+          m.tanda = "";
+        }
+        await muatStok().catch(() => {});
+        throw new GalatApi(pesanMasuk(err), err.status);
+      }
+      m.kunci = buatKunci();
+      m.tanda = "";
+      m.galatForm = {};
+      m.form.barang = "";
+      m.form.jumlah = "";
+      m.form.keterangan = "";
+      kosongkanIsian(["#masuk-barang", "#masuk-jumlah", "#masuk-keterangan"]);
+      state.mutasi = null;
+      state.info = `Stok masuk ${hasil.jumlah} ${hasil.nama} dicatat. Stok sekarang ${hasil.stokSetelah}.`;
+      await muatStokSetelahCatat();
+    });
+  }
+
+  function catatOpname() {
+    const o = state.opname;
+    simpanIsian();
+    const stok = state.stok ?? [];
+    o.galatForm = validasiOpname(o, { stok });
+    if (Object.keys(o.galatForm).length) return gambar();
+    const item = itemOpname(o.fisik, stok);
+    const tanda = tandaOpname(item, o.catatan);
+    if (o.tanda && o.tanda !== tanda) {
+      state.galat = PESAN_BELUM_PASTI("Opname");
+      return gambar();
+    }
+    const sistem = new Map(stok.map((s) => [s.id, s.stok]));
+    const berselisih = item.filter((i) => i.stokFisik !== sistem.get(i.produkId)).length;
+    if (!konfirmasi(`Catat opname ${item.length} barang (${berselisih} berbeda dari stok sistem)? Stok ${state.cabang || "cabang ini"} langsung disesuaikan ke stok fisik dan tidak dapat dibatalkan.`)) return gambar();
+    jalankan(async () => {
+      let hasil;
+      try {
+        hasil = await klienPenyesuaian.catatOpname({ kunci: o.kunci, item, catatan: o.catatan });
+      } catch (err) {
+        if (err.status === 401) throw err;
+        if (tidakPasti(err.status)) {
+          o.tanda = tanda;
+        } else {
+          o.kunci = buatKunci();
+          o.tanda = "";
+        }
+        await muatStok().catch(() => {});
+        throw new GalatApi(pesanOpname(err), err.status);
+      }
+      o.kunci = buatKunci();
+      o.tanda = "";
+      o.galatForm = {};
+      o.fisik = {};
+      o.catatan = "";
+      o.hasil = hasil;
+      kosongkanIsian(["#opname-catatan", ...stok.map((s) => pilihId(idFisik(s.id)))]);
+      state.mutasi = null;
+      state.info = `Opname dicatat: ${hasil.item.length} barang, ${hasil.item.filter((i) => i.selisih !== 0).length} berselisih.`;
+      await muatStokSetelahCatat();
+    });
+  }
+
   function terimaTransfer(id) {
     const transfer = state.transfer.daftar?.find((x) => x.id === id);
     if (state.sibuk || !transfer || transfer.arah !== "masuk" || transfer.status !== "dikirim") return;
@@ -343,7 +477,15 @@ export function pasangLayarStok({
     if (!el || !akar.contains(el)) return;
     const { aksi, id } = el.dataset;
     if (aksi === "stok-muat") jalankan(muatStok);
-    else if (!state.transferAktif) return;
+    else if ((aksi === "masuk-muat" || aksi === "opname-muat") && state.penyesuaianAktif) {
+      // Muat ulang yang berhasil berarti pengguna sudah memeriksa hasilnya: pencatatan baru boleh memakai kunci baru.
+      const bagian = aksi === "masuk-muat" ? state.masuk : state.opname;
+      jalankan(async () => {
+        await muatStok();
+        bagian.kunci = buatKunci();
+        bagian.tanda = "";
+      });
+    } else if (!state.transferAktif) return;
     else if (aksi === "transfer-terima") terimaTransfer(id);
     else if (aksi === "transfer-muat") {
       // Muat ulang yang berhasil berarti pengguna sudah memeriksa daftar: pengiriman baru boleh memakai kunci baru.
@@ -359,6 +501,8 @@ export function pasangLayarStok({
     e.preventDefault();
     if (state.sibuk) return;
     if (e.target.id === "form-transfer" && state.transferAktif) return kirimTransfer();
+    if (e.target.id === "form-masuk" && state.penyesuaianAktif) return catatMasuk();
+    if (e.target.id === "form-opname" && state.penyesuaianAktif) return catatOpname();
     if (e.target.id !== "form-mutasi") return;
     simpanIsian();
     state.galatForm = validasiFilter(state.form);
