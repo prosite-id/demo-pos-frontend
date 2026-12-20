@@ -25,6 +25,7 @@ test("tombol meng-escape teks dan mendukung varian serta disabled", () => {
   assert.match(html, / disabled/);
   assert.match(html, />&lt;b&gt;Bayar&lt;\/b&gt;<\/button>/);
   assert.doesNotMatch(tombol({ teks: "x" }), /disabled/);
+  assert.match(tombol({ teks: "x", data: { aksi: "pilih", id: '1"2' } }), / data-aksi="pilih" data-id="1&quot;2"/);
 });
 
 test("kolom: input, select, dan pesan galat terhubung ke kontrol", () => {
