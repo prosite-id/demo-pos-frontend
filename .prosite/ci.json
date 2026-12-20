@@ -1,0 +1,6 @@
+{
+  "commands": [
+    "npm ci",
+    "npm test"
+  ]
+}
