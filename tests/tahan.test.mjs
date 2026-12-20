@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { GalatApi } from "../app/cabang.js";
 import { htmlKasir, pasangLayarKasir, stateAwal, tambahItem } from "../app/keranjang.js";
-import { pasangLayarShift } from "../app/shift.js";
+import { formatJam, pasangLayarShift } from "../app/shift.js";
 import { klienTahan, panelTahan } from "../app/tahan.js";
 
 function fetchPalsu(status, body) {
@@ -19,8 +19,8 @@ const indomie = { id: "1", barcode: "8991002101234", nama: "Indomie Goreng 85g",
 const aqua = { id: "2", barcode: "8992761111111", nama: "Aqua 600ml", hargaJual: 4000, aktif: true };
 const baris = (p, qty) => ({ id: p.id, barcode: p.barcode, nama: p.nama, harga: p.hargaJual, qty });
 
-const tahanA = { id: "10", ditahanPada: "2025-05-12T01:00:00Z", item: [baris(indomie, 2), baris(aqua, 1)] };
-const tahanB = { id: "11", ditahanPada: "2025-05-12T02:30:00Z", item: [baris(aqua, 3)] };
+const tahanA = { id: "10", kode: "HOLD-01", ditahanPada: "2025-05-12T01:00:00Z", item: [baris(indomie, 2), baris(aqua, 1)] };
+const tahanB = { id: "11", kode: "HOLD-02", ditahanPada: "2025-05-12T02:30:00Z", item: [baris(aqua, 3)] };
 
 test("klienTahan: daftar memakai rute, token, dan memetakan item", async () => {
   const f = fetchPalsu(200, [{ ...tahanA, id: 10, item: [{ ...baris(indomie, 2), id: 1, harga: "3500", qty: "2" }] }]);
@@ -28,7 +28,33 @@ test("klienTahan: daftar memakai rute, token, dan memetakan item", async () => {
   assert.equal(f.panggilan[0].url, "http://api/api/transaksi/tahan");
   assert.equal(f.panggilan[0].opsi.method, "GET");
   assert.equal(f.panggilan[0].opsi.headers.Authorization, "Bearer tkn");
-  assert.deepEqual(hasil, [{ id: "10", ditahanPada: tahanA.ditahanPada, item: [baris(indomie, 2)] }]);
+  assert.deepEqual(hasil, [{ id: "10", kode: "HOLD-01", ditahanPada: tahanA.ditahanPada, item: [baris(indomie, 2)] }]);
+});
+
+test("klienTahan: kode dari server dipakai; bila tidak ada, dibuat dari id", async () => {
+  const { kode: _, ...tanpaKode } = tahanB;
+  const k = (data) => klienTahan({ token: "t", fetchImpl: fetchPalsu(200, data) }).daftar();
+  assert.equal((await k([tanpaKode]))[0].kode, "HOLD-11");
+  assert.equal((await k([{ ...tanpaKode, id: "7" }]))[0].kode, "HOLD-07");
+  assert.equal((await k([{ ...tahanB, kode: "  " }]))[0].kode, "HOLD-11");
+});
+
+test("klienTahan: item dari server harus memenuhi aturan keranjang (qty maks 999, id tidak kembar)", async () => {
+  const k = (item) => klienTahan({ token: "t", fetchImpl: fetchPalsu(200, [{ ...tahanB, item }]) });
+  assert.equal((await k([baris(aqua, 999)]).daftar())[0].item[0].qty, 999);
+  await assert.rejects(k([baris(aqua, 1000)]).daftar(), /tidak valid/);
+  await assert.rejects(k([baris(aqua, 1), baris(indomie, 1), baris(aqua, 2)]).daftar(), /tidak valid/);
+  // Aturan yang sama berlaku untuk respons tahan dan lanjutkan, yang langsung menjadi keranjang.
+  const satu = (item) => klienTahan({ token: "t", fetchImpl: fetchPalsu(200, { ...tahanB, item }) });
+  await assert.rejects(satu([baris(aqua, 1000)]).lanjutkan("11"), /tidak valid/);
+  await assert.rejects(satu([baris(aqua, 1), baris(aqua, 2)]).lanjutkan("11"), /tidak valid/);
+  await assert.rejects(satu([baris(aqua, 1), baris(aqua, 2)]).tahan([baris(aqua, 3)]), /tidak valid/);
+});
+
+test("formatJam: jam WIB dua digit dan nilai tidak valid", () => {
+  assert.equal(formatJam("2025-05-12T02:42:00Z"), "09:42");
+  assert.equal(formatJam("2025-05-12T17:05:00Z"), "00:05");
+  assert.equal(formatJam("bukan tanggal"), "–");
 });
 
 test("klienTahan: tahan hanya mengirim produkId dan qty (harga tidak dikirim)", async () => {
@@ -68,7 +94,10 @@ test("panelTahan: memuat, gagal, kosong, dan daftar", () => {
   assert.match(panelTahan({ daftar: [], bisaLanjut: true }), /Tidak ada transaksi ditahan/);
 
   const html = panelTahan({ daftar: [tahanA, tahanB], bisaLanjut: true });
-  assert.match(html, /12 Mei 2025, 08:00 WIB · 3 item · Rp11\.000/);
+  // Format baris mengikuti prototipe layar 2: "HOLD-01 • 3 item • Rp56.000 • 09:42".
+  assert.match(html, /HOLD-01 • 3 item • Rp11\.000 • 08:00/);
+  assert.match(html, /HOLD-02 • 3 item • Rp12\.000 • 09:30/);
+  assert.match(html, /aria-label="Lanjutkan HOLD-01"/);
   assert.match(html, /Indomie Goreng 85g, Aqua 600ml/);
   assert.match(html, /data-aksi="lanjut" data-id="10"/);
   assert.doesNotMatch(html, /disabled/);
@@ -77,11 +106,11 @@ test("panelTahan: memuat, gagal, kosong, dan daftar", () => {
 
 test("panelTahan: lanjut dinonaktifkan bila keranjang berisi atau sibuk, nama ter-escape dan diringkas", () => {
   const terisi = panelTahan({ daftar: [tahanA], bisaLanjut: false });
-  assert.match(terisi, /aria-label="Lanjutkan transaksi [^"]*" disabled/);
+  assert.match(terisi, /aria-label="Lanjutkan HOLD-01" disabled/);
   assert.match(terisi, /Tahan transaksi saat ini atau hapus semua barang/);
   assert.match(panelTahan({ daftar: [tahanA], bisaLanjut: true, sibuk: true }), /disabled/);
 
-  const jahat = { id: "12", ditahanPada: "", item: ["<b>a</b>", "b", "c", "d"].map((nama, i) => ({ ...baris(aqua, 1), id: String(i), nama })) };
+  const jahat = { id: "12", kode: "HOLD-03", ditahanPada: "", item: ["<b>a</b>", "b", "c", "d"].map((nama, i) => ({ ...baris(aqua, 1), id: String(i), nama })) };
   const html = panelTahan({ daftar: [jahat], bisaLanjut: true });
   assert.doesNotMatch(html, /<b>a<\/b>/);
   assert.match(html, /&lt;b&gt;a&lt;\/b&gt;, b, c, dst\./);
@@ -91,15 +120,14 @@ test("panelTahan: lanjut dinonaktifkan bila keranjang berisi atau sibuk, nama te
 test("htmlKasir: tombol dan daftar ditahan hanya tampil bila fitur aktif", () => {
   const keranjang = tambahItem([], aqua, 1).keranjang;
   const mati = htmlKasir({ ...stateAwal(), keranjang });
-  assert.doesNotMatch(mati, /Tahan Transaksi|Transaksi Ditahan/);
+  assert.doesNotMatch(mati, /data-aksi="tahan"|Transaksi Ditahan/);
 
   const kosong = htmlKasir(stateAwal(true));
-  assert.match(kosong, /data-aksi="tahan"[^>]*>/);
-  assert.match(kosong, /<button type="button" class="btn" disabled data-aksi="tahan">Tahan Transaksi/);
+  assert.match(kosong, /<button type="button" class="btn" aria-label="Tahan transaksi" disabled data-aksi="tahan">Tahan<\/button>/);
   assert.match(kosong, /Transaksi Ditahan/);
 
   const aktif = htmlKasir({ ...stateAwal(true), keranjang, tahan: [tahanA] });
-  assert.match(aktif, /<button type="button" class="btn" data-aksi="tahan">Tahan Transaksi/);
+  assert.match(aktif, /<button type="button" class="btn" aria-label="Tahan transaksi" data-aksi="tahan">Tahan<\/button>/);
   assert.match(aktif, /Tahan transaksi saat ini atau hapus semua barang/);
 
   const sibuk = htmlKasir({ ...stateAwal(true), keranjang, sibuk: true });
@@ -277,9 +305,75 @@ test("layar kasir: lanjutkan yang sudah diambil di tempat lain memuat ulang daft
   await giliran();
   assert.equal(muat, 2);
   assert.equal(layar.kosong(), true);
-  assert.match(akar.innerHTML, /Data bentrok\./);
+  assert.match(akar.innerHTML, /sudah tidak ada di daftar/);
+  assert.doesNotMatch(akar.innerHTML, /Data bentrok/);
   assert.doesNotMatch(akar.innerHTML, /data-aksi="lanjut" data-id="10"/);
   assert.match(akar.innerHTML, /data-aksi="lanjut" data-id="11"/);
+});
+
+test("layar kasir: lanjutkan gagal tak pasti (jaringan/respons rusak/5xx) memuat ulang daftar dengan petunjuk", async () => {
+  for (const galat of [
+    new GalatApi("Tidak dapat terhubung ke server. Coba lagi.", 0),
+    new GalatApi("Respons server tidak valid.", 200),
+    new GalatApi("Permintaan gagal. Coba lagi beberapa saat lagi.", 500),
+  ]) {
+    let muat = 0;
+    const tahan = {
+      // Server sudah mengeluarkan HOLD-01 sebelum respons hilang: daftar kedua tidak memuatnya lagi.
+      daftar: async () => (++muat === 1 ? [tahanA, tahanB] : [tahanB]),
+      lanjutkan: async () => { throw galat; },
+    };
+    const { layar, akar, klik } = layarPalsu({ klien: katalog, tahan });
+    await layar.muatTahan();
+    klik("lanjut", "10");
+    await giliran();
+    assert.equal(muat, 2, galat.message);
+    assert.equal(layar.kosong(), true);
+    assert.match(akar.innerHTML, new RegExp(`${galat.message.replace(/[.]/g, "\\.")} Daftar sudah dimuat ulang; bila transaksi ini tidak ada lagi di daftar, hubungi Kepala Toko\\.`));
+    assert.doesNotMatch(akar.innerHTML, /data-aksi="lanjut" data-id="10"/);
+    assert.match(akar.innerHTML, /data-aksi="lanjut" data-id="11"/);
+  }
+});
+
+test("layar kasir: lanjutkan ditolak 4xx lain memuat ulang daftar tanpa petunjuk tambahan", async () => {
+  let muat = 0;
+  const tahan = { daftar: async () => { muat += 1; return [tahanA]; }, lanjutkan: async () => { throw new GalatApi("Anda tidak memiliki hak akses.", 403); } };
+  const { layar, akar, klik } = layarPalsu({ klien: katalog, tahan });
+  await layar.muatTahan();
+  klik("lanjut", "10");
+  await giliran();
+  assert.equal(muat, 2);
+  assert.match(akar.innerHTML, /Anda tidak memiliki hak akses\./);
+  assert.doesNotMatch(akar.innerHTML, /hubungi Kepala Toko/);
+});
+
+test("layar kasir: tahan gagal tak pasti memuat ulang daftar dan meminta memeriksa agar tidak ganda", async () => {
+  let muat = 0;
+  const tahan = {
+    // Server sudah menyimpan tahanan, tetapi respons tahan rusak: daftar muat ulang menampilkannya.
+    daftar: async () => (++muat === 1 ? [] : [tahanA]),
+    tahan: async () => { throw new GalatApi("Respons server tidak valid.", 200); },
+  };
+  const { layar, akar, pindai, klik } = layarPalsu({ klien: katalog, tahan });
+  await layar.muatTahan();
+  pindai(indomie.barcode);
+  await giliran();
+  klik("tahan");
+  await giliran();
+  assert.equal(muat, 2);
+  assert.equal(layar.kosong(), false, "keranjang tidak dikosongkan bila hasil tidak pasti");
+  assert.match(akar.innerHTML, /Respons server tidak valid\. Periksa daftar transaksi ditahan sebelum mencoba lagi agar tidak ganda\./);
+  assert.match(akar.innerHTML, /HOLD-01/);
+
+  // Galat 4xx (mis. tidak ada shift terbuka) tetap ditampilkan apa adanya.
+  const ditolak = layarPalsu({ klien: katalog, tahan: { daftar: async () => [], tahan: async () => { throw new GalatApi("Data bentrok.", 409); } } });
+  await ditolak.layar.muatTahan();
+  ditolak.pindai(indomie.barcode);
+  await giliran();
+  ditolak.klik("tahan");
+  await giliran();
+  assert.match(ditolak.akar.innerHTML, /Data bentrok\./);
+  assert.doesNotMatch(ditolak.akar.innerHTML, /tidak ganda/);
 });
 
 test("layar kasir: pemuatan daftar gagal bisa diulang; 401 mengakhiri sesi", async () => {
@@ -345,5 +439,5 @@ test("layar kasir tanpa klienTahan: tidak ada fitur tahan", async () => {
   await layar.muatTahan();
   klik("tahan");
   klik("lanjut", "10");
-  assert.doesNotMatch(akar.innerHTML, /Tahan Transaksi|Transaksi Ditahan/);
+  assert.doesNotMatch(akar.innerHTML, /data-aksi="tahan"|Transaksi Ditahan/);
 });

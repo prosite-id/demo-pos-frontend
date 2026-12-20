@@ -1,8 +1,8 @@
 import { GalatApi, pemanggilApi } from "./cabang.js";
 import { esc, formatRupiah, kolom, panel, peringatan, tombol } from "./komponen.js";
-import { panelTahan } from "./tahan.js";
+import { MAKS_QTY, panelTahan } from "./tahan.js";
 
-export const MAKS_QTY = 999;
+export { MAKS_QTY };
 export const MAKS_KUERI = 100;
 const POLA_BARCODE = /^\d{8,14}$/;
 const POLA_ANGKA = /^\d+$/;
@@ -137,7 +137,7 @@ export function htmlKasir(state) {
   const samping = [panel({
     judul: "Total Belanja",
     isi: `<p class="total">${esc(formatRupiah(total))}</p><p class="muted">${esc(jumlahItem)} item</p>${
-      tahanAktif ? `<div class="actions">${tombol({ teks: "Tahan Transaksi", disabled: sibuk || !keranjang.length, data: { aksi: "tahan" } })}</div>` : ""
+      tahanAktif ? `<div class="actions">${tombol({ teks: "Tahan", label: "Tahan transaksi", disabled: sibuk || !keranjang.length, data: { aksi: "tahan" } })}</div>` : ""
     }`,
   })];
   if (tahanAktif) samping.push(panelTahan({ daftar: tahan, gagal: tahanGagal, bisaLanjut: !keranjang.length, sibuk }));
@@ -298,8 +298,14 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
     gambar(berhasil ? "#kasir-cari" : null);
   }
 
-  // Bila server menolak karena transaksi sudah tidak ada/sudah dilanjutkan di tempat lain, sinkronkan daftar.
-  const sinkronBilaBentrok = (err) => (err.status === 404 || err.status === 409 ? muatTahan() : undefined);
+  // Setelah permintaan tahan/lanjut gagal selain 401, daftar selalu dimuat ulang: server mungkin sudah
+  // mengubahnya sebelum respons hilang/rusak (tahan sudah tersimpan, atau lanjut sudah mengeluarkan transaksi),
+  // dan tanpa itu daftar di layar menyesatkan. Hasil yang tidak pasti (bukan galat 4xx) diberi petunjuk.
+  async function sinkronSetelahGagal(err, petunjuk) {
+    if (err.status !== 401) await muatTahan();
+    const pasti = err.status >= 400 && err.status < 500;
+    return pasti ? err : new GalatApi(`${err.message} ${petunjuk}`, err.status);
+  }
 
   function tahanKeranjang() {
     if (!tahanAktif || !state.keranjang.length) return;
@@ -312,8 +318,7 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
       try {
         ditahan = await klienTahan.tahan(state.keranjang);
       } catch (err) {
-        await sinkronBilaBentrok(err);
-        throw err;
+        throw await sinkronSetelahGagal(err, "Periksa daftar transaksi ditahan sebelum mencoba lagi agar tidak ganda.");
       }
       if (basi()) return false;
       state.keranjang = [];
@@ -341,8 +346,11 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
       try {
         dilanjutkan = await klienTahan.lanjutkan(id);
       } catch (err) {
-        await sinkronBilaBentrok(err);
-        throw err;
+        const galat = await sinkronSetelahGagal(err, "Daftar sudah dimuat ulang; bila transaksi ini tidak ada lagi di daftar, hubungi Kepala Toko.");
+        if (err.status === 404 || err.status === 409) {
+          throw new GalatApi("Transaksi ditahan ini sudah tidak ada di daftar (mungkin sudah dilanjutkan). Daftar sudah dimuat ulang.", err.status);
+        }
+        throw galat;
       }
       if (basi()) return false;
       state.keranjang = dilanjutkan.item;

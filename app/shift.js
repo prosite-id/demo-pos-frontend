@@ -33,6 +33,15 @@ export function formatWaktu(iso) {
   return `${d.getUTCDate()} ${BULAN[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${dua(d.getUTCHours())}:${dua(d.getUTCMinutes())} WIB`;
 }
 
+// "2025-05-12T02:42:00Z" -> "09:42" (WIB)
+export function formatJam(iso) {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "–";
+  const d = new Date(ms + WIB_MS);
+  const dua = (n) => String(n).padStart(2, "0");
+  return `${dua(d.getUTCHours())}:${dua(d.getUTCMinutes())}`;
+}
+
 const angkaNonNegatif = (v) => {
   const n = Number(v);
   return v !== null && v !== undefined && v !== "" && Number.isFinite(n) && n >= 0 ? n : null;

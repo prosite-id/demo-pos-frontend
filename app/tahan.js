@@ -1,7 +1,9 @@
 import { GalatApi, pemanggilApi } from "./cabang.js";
 import { esc, formatRupiah, panel, peringatan, tombol } from "./komponen.js";
-import { formatWaktu } from "./shift.js";
+import { formatJam } from "./shift.js";
 
+// Batas qty per baris keranjang; keranjang.js mengekspor ulang agar tidak ada impor melingkar.
+export const MAKS_QTY = 999;
 const MAKS_NAMA_RINGKAS = 3;
 
 function normalisasiItem(item) {
@@ -9,16 +11,20 @@ function normalisasiItem(item) {
   if (typeof item.nama !== "string" || item.barcode === undefined || item.barcode === null) return null;
   const harga = item.harga === null || item.harga === "" ? NaN : Number(item.harga);
   const qty = Number(item.qty);
-  if (!Number.isFinite(harga) || harga <= 0 || !Number.isInteger(qty) || qty < 1) return null;
+  if (!Number.isFinite(harga) || harga <= 0 || !Number.isInteger(qty) || qty < 1 || qty > MAKS_QTY) return null;
   return { id: String(item.id), barcode: String(item.barcode), nama: item.nama, harga, qty };
 }
 
-// Hasilnya dipakai langsung sebagai keranjang: `item` berbentuk sama dengan baris keranjang.
+// Hasilnya dipakai langsung sebagai keranjang, jadi harus memenuhi aturan keranjang: `item` berbentuk
+// sama dengan baris keranjang, qty 1–MAKS_QTY, dan satu baris per produk (id tidak kembar).
+// `kode` (mis. "HOLD-01") dari server; bila tidak ada dipakai "HOLD-<id>".
 function normalisasi(data) {
   if (!data || data.id === undefined || data.id === null || !Array.isArray(data.item)) return null;
   const item = data.item.map(normalisasiItem);
-  if (!item.length || item.includes(null)) return null;
-  return { id: String(data.id), ditahanPada: typeof data.ditahanPada === "string" ? data.ditahanPada : "", item };
+  if (!item.length || item.includes(null) || new Set(item.map((i) => i.id)).size !== item.length) return null;
+  const id = String(data.id);
+  const kode = typeof data.kode === "string" && data.kode.trim() ? data.kode.trim() : `HOLD-${id.padStart(2, "0")}`;
+  return { id, kode, ditahanPada: typeof data.ditahanPada === "string" ? data.ditahanPada : "", item };
 }
 
 // Kontrak API (dikerjakan task backend); dipakai Kasir, dan server tetap yang menegakkan hak
@@ -29,7 +35,9 @@ function normalisasi(data) {
 //                                         409 bila tidak ada shift terbuka, 422 bila item tidak valid
 //   POST /api/transaksi/tahan/:id/lanjut  -> 200 transaksi ditahan dengan harga terkini; server
 //                                         mengeluarkannya dari daftar ditahan; 404/409 bila sudah dilanjutkan
-//   transaksi ditahan: {id, ditahanPada (ISO), item: [{id (produk), barcode, nama, harga, qty}]}
+//   transaksi ditahan: {id, kode?, ditahanPada (ISO), item: [{id (produk), barcode, nama, harga, qty}]}
+// Diharapkan dari server: `lanjut` aman diulang oleh kasir yang sama selama transaksi belum dibayar
+// (mengembalikan transaksi yang sama), karena respons yang hilang di jalan tidak bisa dipulihkan klien.
 export function klienTahan({ token, fetchImpl = globalThis.fetch, baseUrl = "" }) {
   const panggil = pemanggilApi({ token, fetchImpl, baseUrl });
   const satu = (data) => {
@@ -76,9 +84,9 @@ export function panelTahan({ daftar, gagal = false, bisaLanjut, sibuk = false })
     isi = peringatan({ teks: "Tidak ada transaksi ditahan." });
   } else {
     const baris = daftar.map((t) => {
-      const waktu = formatWaktu(t.ditahanPada);
-      return `<li><span>${esc(waktu)} · ${esc(jumlahItemTahan(t))} item · ${esc(formatRupiah(totalTahan(t)))}<br><span class="muted">${esc(ringkasNama(t))}</span></span>${
-        tombol({ teks: "Lanjutkan", varian: "kecil", label: `Lanjutkan transaksi ${waktu}`, disabled: !bisaLanjut || sibuk, data: { aksi: "lanjut", id: t.id } })
+      // Mengikuti prototipe: "HOLD-01 • 3 item • Rp56.000 • 09:42"; nama barang sebagai penanda tambahan.
+      return `<li><span>${esc(t.kode)} • ${esc(jumlahItemTahan(t))} item • ${esc(formatRupiah(totalTahan(t)))} • ${esc(formatJam(t.ditahanPada))}<br><span class="muted">${esc(ringkasNama(t))}</span></span>${
+        tombol({ teks: "Lanjutkan", varian: "kecil", label: `Lanjutkan ${t.kode}`, disabled: !bisaLanjut || sibuk, data: { aksi: "lanjut", id: t.id } })
       }</li>`;
     }).join("");
     const catatan = bisaLanjut ? "" : peringatan({ teks: "Tahan transaksi saat ini atau hapus semua barang di keranjang dulu sebelum melanjutkan transaksi ditahan." });
