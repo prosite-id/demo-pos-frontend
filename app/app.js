@@ -11,6 +11,7 @@ import { klienRiwayat, pasangLayarRiwayat } from "./riwayat.js";
 import { klienShift, pasangLayarShift } from "./shift.js";
 import { klienStok, pasangLayarStok } from "./stok.js";
 import { klienTahan } from "./tahan.js";
+import { klienTransfer } from "./transfer.js";
 import { klienVoidRefund, pasangLayarVoidRefund } from "./voidrefund.js";
 
 const $ = (id) => document.getElementById(id);
@@ -66,7 +67,11 @@ function renderApp(sesi) {
     });
   } else if (aktif?.id === "stok") {
     pasangLayarStok({
-      wadah: $("isi-layar"), klien: klienStok({ token: sesi.token }), profil: { cabang: sesi.cabang }, saatSesiBerakhir,
+      wadah: $("isi-layar"),
+      klien: klienStok({ token: sesi.token }),
+      klienTransfer: klienTransfer({ token: sesi.token }),
+      profil: { cabang: sesi.cabang },
+      saatSesiBerakhir,
     });
   } else if (aktif?.id === "void-refund") {
     pasangLayarVoidRefund({ wadah: $("isi-layar"), klien: klienVoidRefund({ token: sesi.token }), saatSesiBerakhir });
