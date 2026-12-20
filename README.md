@@ -23,6 +23,12 @@ Layar **Master Produk & Harga** (khusus Owner, `produk.js`, tab "Produk & Harga"
 
 - `GET /api/produk` → `[{id, barcode, nama, hargaBeli, hargaJual, stokMin, aktif}]`; `POST /api/produk` `{barcode, nama, hargaJual, stokMin}` → produk (barcode unik, 8–14 digit); `PATCH /api/produk/:id` `{hargaJual?, stokMin?, aktif?}` → produk
 
+Layar **Layar Kasir** (khusus Kasir, `shift.js`, layar 2 di prototipe) saat ini berisi buka dan tutup shift; scan barcode dan keranjang dikerjakan task berikutnya. Kasir mencatat modal awal kas (rupiah bulat, boleh 0) saat membuka shift di terminal yang dipilih saat login, dan kas akhir laci saat menutupnya; ringkasan (kas dihitung, kas seharusnya, selisih) tampil setelah shift ditutup. Penutupan perlu konfirmasi dan memperingatkan bila masih ada transaksi ditahan. Kontrak API yang diharapkan dari backend (dengan `Authorization: Bearer <token>`; galat 401/403/409/422 ditampilkan sebagai pesan):
+
+- `GET /api/shift/aktif` → shift terbuka milik kasir, atau `404` bila tidak ada
+- `POST /api/shift/buka` `{terminal, modalAwal}` → shift (`409` bila sudah ada shift terbuka); `POST /api/shift/:id/tutup` `{kasAkhir}` → shift tertutup (`404`/`409` bila tidak ada atau sudah ditutup)
+- shift: `{id, kasir, terminal, dibukaPada (ISO), modalAwal, jumlahTransaksi, ditahan, ditutupPada?, kasAkhir?, kasDiharapkan?, selisih?}`. Server yang menghitung `kasDiharapkan` dan `selisih`.
+
 Pilihan cabang/terminal di halaman login masih daftar tetap (`CABANG`, `TERMINAL` di `auth.js`).
 
 Login memanggil `POST /api/auth/login` (`{username, password, cabang, terminal?}`) dan mengharapkan `{token, pengguna: {nama, peran}}` dengan `peran` = `kasir` | `kepala_toko` | `owner`. Hak akses tetap harus ditegakkan server.

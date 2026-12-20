@@ -5,6 +5,7 @@ import { klienCabang, pasangLayarCabang } from "./cabang.js";
 import { panel, peringatan } from "./komponen.js";
 import { klienPengguna, pasangLayarPengguna } from "./pengguna.js";
 import { klienProduk, pasangLayarProduk } from "./produk.js";
+import { klienShift, pasangLayarShift } from "./shift.js";
 
 const $ = (id) => document.getElementById(id);
 const store = window.sessionStorage;
@@ -53,6 +54,8 @@ function renderApp(sesi) {
     pasangLayarPengguna({ wadah: $("isi-layar"), klien: klienPengguna({ token: sesi.token }), saatSesiBerakhir });
   } else if (aktif?.id === "master") {
     pasangLayarProduk({ wadah: $("isi-layar"), klien: klienProduk({ token: sesi.token }), saatSesiBerakhir });
+  } else if (aktif?.id === "kasir") {
+    pasangLayarShift({ wadah: $("isi-layar"), klien: klienShift({ token: sesi.token }), terminal: sesi.terminal, saatSesiBerakhir });
   } else {
     // Isi layar lain dikerjakan task berikutnya dengan komponen dari komponen.js.
     $("isi-layar").innerHTML = aktif ? panel({ isi: peringatan({ teks: "Isi layar ini belum tersedia." }) }) : "";
