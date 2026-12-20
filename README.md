@@ -19,6 +19,10 @@ Layar **Pengguna & PIN Supervisor** (khusus Owner, `pengguna.js`, belum ada di p
 - `GET /api/pengguna` → `[{id, nama, username, peran, aktif, punyaPin}]`; `POST /api/pengguna` `{nama, username, password, peran, pin?}` → pengguna (`pin` wajib bila `peran` = `kepala_toko`); `PATCH /api/pengguna/:id` `{peran?, aktif?}` → pengguna
 - `PUT /api/pengguna/:id/pin` `{pin}` → pengguna (hanya Kepala Toko). Server tidak boleh mengembalikan PIN maupun kata sandi.
 
+Layar **Master Produk & Harga** (khusus Owner, `produk.js`, tab "Produk & Harga" di prototipe layar 7) mengelola produk: daftar (barcode, nama, harga beli, harga jual, stok minimum, status), tambah produk, ubah harga jual dan stok minimum, serta aktif/nonaktif. Harga beli hanya tampil: server memperbaruinya saat penerimaan barang (PO). Harga dalam rupiah bulat; harga jual di bawah harga beli ditandai dan perlu konfirmasi saat diubah. Tab Promo & Diskon belum dikerjakan. Kontrak API yang diharapkan dari backend (dengan `Authorization: Bearer <token>`; galat 401/403/409/422 ditampilkan sebagai pesan):
+
+- `GET /api/produk` → `[{id, barcode, nama, hargaBeli, hargaJual, stokMin, aktif}]`; `POST /api/produk` `{barcode, nama, hargaJual, stokMin}` → produk (barcode unik, 8–14 digit); `PATCH /api/produk/:id` `{hargaJual?, stokMin?, aktif?}` → produk
+
 Pilihan cabang/terminal di halaman login masih daftar tetap (`CABANG`, `TERMINAL` di `auth.js`).
 
 Login memanggil `POST /api/auth/login` (`{username, password, cabang, terminal?}`) dan mengharapkan `{token, pengguna: {nama, peran}}` dengan `peran` = `kasir` | `kepala_toko` | `owner`. Hak akses tetap harus ditegakkan server.
