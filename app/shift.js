@@ -158,8 +158,9 @@ export function stateAwal(terminal = "") {
   };
 }
 
-// Memasang layar ke `wadah`. Mengembalikan elemen akar; layar dianggap tidak
-// aktif lagi (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM.
+// Memasang layar ke `wadah`. Mengembalikan {akar, setDitahan}; layar dianggap tidak aktif lagi
+// (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM. `setDitahan(jumlah)` memperbarui
+// hitungan transaksi ditahan pada shift terbuka (tampilan dan konfirmasi tutup shift) saat berubah di layar kasir.
 // `saatShiftBerubah(shift)` dipanggil setiap shift terbuka/tertutup (shift: objek, atau null bila tidak ada
 // shift terbuka); `saatSibuk(bool)` dipanggil saat permintaan ke server mulai/selesai; `peringatanTutup()` mengembalikan kalimat tambahan untuk konfirmasi tutup shift (atau "").
 export function pasangLayarShift({
@@ -273,5 +274,12 @@ export function pasangLayarShift({
   });
 
   jalankan(muat);
-  return akar;
+  return {
+    akar,
+    setDitahan(jumlah) {
+      if (!state.shift || state.shift.ditahan === jumlah) return;
+      state.shift = { ...state.shift, ditahan: jumlah };
+      gambar();
+    },
+  };
 }
