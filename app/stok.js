@@ -1,7 +1,11 @@
+import { buatKunci } from "./bayar.js";
 import { GalatApi, pemanggilApi } from "./cabang.js";
 import { deretanStat, esc, kolom, panel, peringatan, tab, tabel, tombol } from "./komponen.js";
 import { hariIni, validasiFilter } from "./riwayat.js";
 import { formatTanggalJam } from "./struk.js";
+import {
+  htmlTransfer, pesanKirim, pesanTerima, stateTransferAwal, tandaKirim, tidakPasti, validasiKirim,
+} from "./transfer.js";
 
 export const JENIS_MUTASI = Object.freeze({
   masuk: "Stok masuk",
@@ -13,6 +17,8 @@ export const JENIS_MUTASI = Object.freeze({
 });
 
 const TAB = [{ id: "stok", judul: "Stok Cabang" }, { id: "mutasi", judul: "Riwayat Mutasi" }];
+const TAB_TRANSFER = { id: "transfer", judul: "Transfer Stok" };
+const daftarTab = (state) => (state.transferAktif ? [...TAB, TAB_TRANSFER] : TAB);
 
 export const adalahJenis = (nilai) => Object.hasOwn(JENIS_MUTASI, nilai);
 export const dibawahMinimum = (s) => s.stok < s.stokMin;
@@ -168,32 +174,41 @@ function htmlMutasi(state) {
   return blok.join("");
 }
 
-// state: {tab, stok: null|[], mutasi: null|[], cabang, galat, sibuk, form: {dari, sampai, jenis, cari},
-//         terapan: filter mutasi yang sedang tampil, galatForm}
+// state: {tab, stok: null|[], mutasi: null|[], cabang, galat, info, sibuk, form: {dari, sampai, jenis, cari},
+//         terapan: filter mutasi yang sedang tampil, galatForm,
+//         transferAktif: tab Transfer Stok tersedia, transfer: stateTransferAwal() (lihat transfer.js)}
 // Id kolom tidak boleh bentrok dengan formulir login.
 export function htmlStokLayar(state) {
-  const blok = [tab({ item: TAB, aktif: state.tab })];
+  const blok = [tab({ item: daftarTab(state), aktif: state.tab })];
   if (state.galat) blok.push(peringatan({ judul: "Gagal", teks: state.galat }));
-  blok.push(state.tab === "mutasi" ? htmlMutasi(state) : htmlStok(state));
+  if (state.info) blok.push(peringatan({ teks: state.info }));
+  if (state.tab === "mutasi") blok.push(htmlMutasi(state));
+  else if (state.tab === "transfer" && state.transferAktif) blok.push(htmlTransfer(state));
+  else blok.push(htmlStok(state));
   return blok.join("");
 }
 
-export function stateAwal({ cabang = "", sekarang = Date.now() } = {}) {
+export function stateAwal({ cabang = "", sekarang = Date.now(), transferAktif = false } = {}) {
   const hari = hariIni(sekarang);
   const form = { dari: hari, sampai: hari, jenis: "", cari: "" };
   return {
-    tab: "stok", stok: null, mutasi: null, cabang, galat: "", sibuk: false, form, terapan: { ...form }, galatForm: {},
+    tab: "stok", stok: null, mutasi: null, cabang, galat: "", info: "", sibuk: false, form, terapan: { ...form }, galatForm: {},
+    transferAktif, transfer: stateTransferAwal(),
   };
 }
 
 // Memasang layar ke `wadah`. Mengembalikan elemen akar; layar dianggap tidak aktif lagi
 // (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM.
-// `profil` ({cabang}) hanya untuk judul dan peringatan.
-export function pasangLayarStok({ wadah, klien, profil = {}, sekarang = Date.now, saatSesiBerakhir }) {
+// `profil` ({cabang}) hanya untuk judul dan peringatan. `klienTransfer` (opsional, dari transfer.js)
+// mengaktifkan tab Transfer Stok; kirim dan terima meminta `konfirmasi` karena mengubah stok.
+export function pasangLayarStok({
+  wadah, klien, klienTransfer, profil = {}, sekarang = Date.now, saatSesiBerakhir,
+  konfirmasi = (t) => globalThis.confirm?.(t) ?? true,
+}) {
   const akar = wadah.ownerDocument.createElement("div");
   akar.className = "blocks";
   wadah.replaceChildren(akar);
-  const state = stateAwal({ cabang: profil.cabang ?? "", sekarang: sekarang() });
+  const state = stateAwal({ cabang: profil.cabang ?? "", sekarang: sekarang(), transferAktif: Boolean(klienTransfer) });
 
   const bacaIsian = (id) => akar.querySelector(`#${id}`)?.value;
   function simpanIsian() {
@@ -202,6 +217,10 @@ export function pasangLayarStok({ wadah, klien, profil = {}, sekarang = Date.now
     f.sampai = bacaIsian("mutasi-sampai") ?? f.sampai;
     f.jenis = bacaIsian("mutasi-jenis") ?? f.jenis;
     f.cari = bacaIsian("mutasi-cari") ?? f.cari;
+    const t = state.transfer.form;
+    t.tujuan = bacaIsian("transfer-tujuan") ?? t.tujuan;
+    t.barang = bacaIsian("transfer-barang") ?? t.barang;
+    t.jumlah = bacaIsian("transfer-jumlah") ?? t.jumlah;
   }
   function gambar() {
     if (!akar.isConnected) return;
@@ -213,6 +232,7 @@ export function pasangLayarStok({ wadah, klien, profil = {}, sekarang = Date.now
     if (state.sibuk || !akar.isConnected) return;
     state.sibuk = true;
     state.galat = "";
+    state.info = "";
     gambar();
     try {
       await kerja();
@@ -241,22 +261,105 @@ export function pasangLayarStok({ wadah, klien, profil = {}, sekarang = Date.now
     state.terapan = filter;
   }
 
+  // Stok dimuat ulang bersama daftar transfer: kirim/terima mengubah stok, dan stok jadi pilihan barang.
+  async function muatTransfer() {
+    const [daftar, tujuan, stok] = await Promise.all([klienTransfer.daftar(), klienTransfer.daftarTujuan(), klien.daftarStok()]);
+    if (!akar.isConnected) return;
+    state.transfer.daftar = daftar;
+    state.transfer.tujuan = tujuan;
+    state.stok = stok;
+  }
+
+  // Satu `kunci` dipakai untuk semua percobaan kirim dengan isian yang sama, agar server tidak mencatat ganda.
+  function kirimTransfer() {
+    const tr = state.transfer;
+    simpanIsian();
+    tr.galatForm = validasiKirim(tr.form, { stok: state.stok ?? [], tujuanTersedia: tr.tujuan ?? [] });
+    if (Object.keys(tr.galatForm).length) return gambar();
+    const tanda = tandaKirim(tr.form);
+    if (tr.tanda && tr.tanda !== tanda) {
+      state.galat = "Pengiriman sebelumnya belum dipastikan. Kirim ulang dengan isian yang sama, atau tekan Muat Ulang dan periksa daftar transfer sebelum mengirim yang baru.";
+      return gambar();
+    }
+    const barang = state.stok.find((s) => s.id === tr.form.barang);
+    const tujuan = tr.tujuan.find((t) => t.id === tr.form.tujuan);
+    const jumlah = tr.form.jumlah.trim();
+    if (!konfirmasi(`Kirim ${Number(jumlah)} ${barang.nama} ke ${tujuan.nama}? Stok ${state.cabang || "cabang ini"} langsung berkurang.`)) return gambar();
+    jalankan(async () => {
+      let hasil;
+      try {
+        hasil = await klienTransfer.kirim({ kunci: tr.kunci, tujuanId: tujuan.id, produkId: barang.id, jumlah });
+      } catch (err) {
+        if (err.status === 401) throw err;
+        if (tidakPasti(err.status)) tr.tanda = tanda;
+        else tr.kunci = buatKunci();
+        await muatTransfer().catch(() => {});
+        throw new GalatApi(pesanKirim(err), err.status);
+      }
+      tr.kunci = buatKunci();
+      tr.tanda = "";
+      tr.galatForm = {};
+      tr.form.barang = "";
+      tr.form.jumlah = "";
+      for (const id of ["transfer-barang", "transfer-jumlah"]) {
+        const el = akar.querySelector(`#${id}`);
+        if (el) el.value = "";
+      }
+      state.mutasi = null;
+      state.info = `Transfer ${hasil.nomor} dikirim ke ${tujuan.nama}.`;
+      await muatTransfer();
+    });
+  }
+
+  function terimaTransfer(id) {
+    const transfer = state.transfer.daftar?.find((x) => x.id === id);
+    if (state.sibuk || !transfer || transfer.arah !== "masuk" || transfer.status !== "dikirim") return;
+    if (!konfirmasi(`Terima ${transfer.jumlah} ${transfer.nama} dari ${transfer.cabangLawan}? Stok ${state.cabang || "cabang ini"} bertambah dan tidak dapat dibatalkan.`)) return;
+    jalankan(async () => {
+      try {
+        await klienTransfer.terima(transfer.id);
+      } catch (err) {
+        if (err.status === 401) throw err;
+        await muatTransfer().catch(() => {});
+        throw new GalatApi(pesanTerima(err), err.status);
+      }
+      state.mutasi = null;
+      state.info = `Transfer ${transfer.nomor} diterima.`;
+      await muatTransfer();
+    });
+  }
+
   akar.addEventListener("click", (e) => {
     const t = e.target.closest?.("button[data-tab]");
     if (t && akar.contains(t)) {
-      if (!TAB.some((x) => x.id === t.dataset.tab) || t.dataset.tab === state.tab) return;
+      if (!daftarTab(state).some((x) => x.id === t.dataset.tab) || t.dataset.tab === state.tab) return;
       state.tab = t.dataset.tab;
       gambar();
       if (state.tab === "mutasi" && !state.mutasi) jalankan(muatMutasi);
+      if (state.tab === "transfer" && !state.transfer.daftar) jalankan(muatTransfer);
       return;
     }
     const el = e.target.closest?.("button[data-aksi]");
-    if (el && akar.contains(el) && el.dataset.aksi === "stok-muat") jalankan(muatStok);
+    if (!el || !akar.contains(el)) return;
+    const { aksi, id } = el.dataset;
+    if (aksi === "stok-muat") jalankan(muatStok);
+    else if (!state.transferAktif) return;
+    else if (aksi === "transfer-terima") terimaTransfer(id);
+    else if (aksi === "transfer-muat") {
+      // Muat ulang yang berhasil berarti pengguna sudah memeriksa daftar: pengiriman baru boleh memakai kunci baru.
+      jalankan(async () => {
+        await muatTransfer();
+        state.transfer.kunci = buatKunci();
+        state.transfer.tanda = "";
+      });
+    }
   });
 
   akar.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (e.target.id !== "form-mutasi" || state.sibuk) return;
+    if (state.sibuk) return;
+    if (e.target.id === "form-transfer" && state.transferAktif) return kirimTransfer();
+    if (e.target.id !== "form-mutasi") return;
     simpanIsian();
     state.galatForm = validasiFilter(state.form);
     if (Object.keys(state.galatForm).length) return gambar();
