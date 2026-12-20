@@ -6,6 +6,7 @@ import { klienCabang, pasangLayarCabang } from "./cabang.js";
 import { klienKatalog, pasangLayarKasir } from "./keranjang.js";
 import { panel, peringatan } from "./komponen.js";
 import { klienPengguna, pasangLayarPengguna } from "./pengguna.js";
+import { klienPenyesuaian } from "./penyesuaian.js";
 import { klienProduk, pasangLayarProduk } from "./produk.js";
 import { klienRiwayat, pasangLayarRiwayat } from "./riwayat.js";
 import { klienShift, pasangLayarShift } from "./shift.js";
@@ -70,6 +71,7 @@ function renderApp(sesi) {
       wadah: $("isi-layar"),
       klien: klienStok({ token: sesi.token }),
       klienTransfer: klienTransfer({ token: sesi.token }),
+      klienPenyesuaian: klienPenyesuaian({ token: sesi.token }),
       profil: { cabang: sesi.cabang },
       saatSesiBerakhir,
     });
