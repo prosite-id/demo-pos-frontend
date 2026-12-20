@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>POS Modern</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar"><span class="logo">P</span><b>POS Modern</b><span id="info-pengguna"></span><button type="button" id="tombol-keluar" class="btn">Keluar</button></header>
+
+  <main id="halaman-login" class="login">
+    <h1>POS Modern</h1>
+    <p class="muted">PT. Jalani Aja Dulu – silakan masuk untuk mulai bekerja.</p>
+    <form id="form-login" class="panel" novalidate>
+      <h2>Masuk</h2>
+      <div class="field"><label for="username">Nama pengguna</label><input id="username" name="username" autocomplete="username"><span class="galat" id="galat-username" role="alert"></span></div>
+      <div class="field"><label for="password">Kata sandi</label><input id="password" name="password" type="password" autocomplete="current-password"><span class="galat" id="galat-password" role="alert"></span></div>
+      <div class="field"><label for="cabang">Cabang</label><select id="cabang" name="cabang"></select><span class="galat" id="galat-cabang" role="alert"></span></div>
+      <div class="field"><label for="terminal">Terminal kasir</label><select id="terminal" name="terminal"></select><span class="galat" id="galat-terminal" role="alert"></span></div>
+      <p class="galat" id="galat-form" role="alert"></p>
+      <button type="submit" id="tombol-masuk" class="btn primary">Masuk</button>
+    </form>
+    <p class="info"><b>Info</b> Tampilan menyesuaikan peran: Kasir, Kepala Toko, atau Owner.</p>
+  </main>
+
+  <div id="halaman-app" class="shell" hidden>
+    <nav id="menu" class="menu" aria-label="Daftar layar"></nav>
+    <main>
+      <h2 id="judul-layar"></h2>
+      <p class="muted" id="tujuan-layar"></p>
+    </main>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
