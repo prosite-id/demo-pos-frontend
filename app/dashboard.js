@@ -2,6 +2,7 @@ import { GalatApi, pemanggilApi } from "./cabang.js";
 import {
   deretanStat, esc, formatRupiah, kolom, panel, peringatan, tabel, tombol,
 } from "./komponen.js";
+import { buatBerkas, FORMAT_EKSPOR, namaBerkas, unduhDiPeramban } from "./ekspor.js";
 import { hariIni, msTanggal } from "./riwayat.js";
 
 const bulat = (v) => (v === null || v === "" || v === undefined || typeof v === "boolean" ? null : (Number.isInteger(Number(v)) ? Number(v) : null));
@@ -127,6 +128,10 @@ export function htmlDashboard(state) {
     judul: "Laporan per Cabang",
     isi: keterangan + tabel({ kolom: KOLOM, baris, kosong: "Tidak ada data cabang pada filter ini." }),
   }));
+  // Ekspor memakai data yang sedang tampil (filter yang dimuat), bukan isian formulir.
+  blok.push(`<div class="actions">${Object.entries(FORMAT_EKSPOR).map(([format, { teks }]) => tombol({
+    teks, varian: format === "xlsx" ? "primary" : "", disabled: sibuk, data: { aksi: "ekspor", format },
+  })).join("")}</div>`);
   return blok.join("");
 }
 
@@ -141,7 +146,10 @@ export function stateAwal({ sekarang = Date.now() } = {}) {
 // Memasang layar ke `wadah`. Mengembalikan elemen akar; layar dianggap tidak aktif lagi
 // (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM.
 // `klienCabang` hanya mengisi pilihan cabang; kegagalannya tidak menghalangi dashboard semua cabang.
-export function pasangLayarDashboard({ wadah, klien, klienCabang, sekarang = Date.now, saatSesiBerakhir }) {
+// `unduh({nama, isi, mime})` menyimpan berkas ekspor; bawaannya unduhan peramban.
+export function pasangLayarDashboard({
+  wadah, klien, klienCabang, sekarang = Date.now, saatSesiBerakhir, unduh = (berkas) => unduhDiPeramban(wadah.ownerDocument, berkas),
+}) {
   const akar = wadah.ownerDocument.createElement("div");
   akar.className = "blocks";
   wadah.replaceChildren(akar);
@@ -207,6 +215,18 @@ export function pasangLayarDashboard({ wadah, klien, klienCabang, sekarang = Dat
     state.terapan = { ...filter, namaCabang: cabang?.nama ?? "" };
     state.form.cabang = filter.cabang;
   }
+
+  akar.addEventListener("click", (e) => {
+    const el = e.target.closest?.("button[data-aksi='ekspor']");
+    const format = el?.dataset.format;
+    if (!el || !akar.contains(el) || !Object.hasOwn(FORMAT_EKSPOR, format) || state.sibuk || !state.data) return;
+    try {
+      unduh({ nama: namaBerkas(state.terapan, format), isi: buatBerkas(format, state.data), mime: FORMAT_EKSPOR[format].mime });
+    } catch {
+      state.galat = "Berkas gagal dibuat. Coba lagi.";
+      gambar();
+    }
+  });
 
   akar.addEventListener("submit", (e) => {
     e.preventDefault();

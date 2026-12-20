@@ -129,7 +129,7 @@ test("htmlDashboard: memuat, ringkasan, tabel per cabang, escape, dan galat", ()
 });
 
 // DOM minimal: hanya yang dipakai layar dashboard.
-function layarPalsu({ klien, klienCabang, sesiBerakhir = () => {} }) {
+function layarPalsu({ klien, klienCabang, sesiBerakhir = () => {}, unduh }) {
   const pendengar = {};
   const kolom = {
     "#dashboard-cabang": { value: "" },
@@ -140,15 +140,22 @@ function layarPalsu({ klien, klienCabang, sesiBerakhir = () => {} }) {
     className: "",
     isConnected: true,
     innerHTML: "",
+    contains: () => true,
     addEventListener: (jenis, fn) => { pendengar[jenis] = fn; },
     querySelector: (sel) => (kolom[sel] && akar.innerHTML.includes(`id="${sel.slice(1)}"`) ? kolom[sel] : null),
   };
   const wadah = { ownerDocument: { createElement: () => akar }, replaceChildren() {} };
+  const unduhan = [];
   pasangLayarDashboard({
     wadah, klien, klienCabang, sekarang: () => Date.parse("2025-05-12T03:00:00Z"), saatSesiBerakhir: sesiBerakhir,
+    unduh: unduh ?? ((berkas) => unduhan.push(berkas)),
   });
   const kirim = () => pendengar.submit({ preventDefault() {}, target: { id: "form-dashboard" } });
-  return { akar, kolom, kirim };
+  const klik = (format) => {
+    const el = { dataset: { aksi: "ekspor", format } };
+    pendengar.click({ target: { closest: () => el } });
+  };
+  return { akar, kolom, kirim, klik, unduhan };
 }
 
 const giliran = () => new Promise((r) => setImmediate(r));
@@ -263,6 +270,51 @@ test("layar: gagal memuat pertama kali tetap menyediakan formulir untuk mencoba 
   assert.match(l.akar.innerHTML, /Permintaan gagal/);
   assert.match(l.akar.innerHTML, /Dashboard belum dimuat/);
   assert.match(l.akar.innerHTML, /id="form-dashboard"/);
+});
+
+test("htmlDashboard: tombol ekspor hanya ada setelah data dimuat dan nonaktif saat sibuk", () => {
+  const awal = stateAwal({ sekarang: Date.parse("2025-05-12T03:00:00Z") });
+  assert.doesNotMatch(htmlDashboard(awal), /data-aksi="ekspor"/);
+  const data = { ringkasan: semua.ringkasan, cabang: [normal(utama)] };
+  const html = htmlDashboard({ ...awal, data });
+  assert.match(html, /<button type="button" class="btn primary" data-aksi="ekspor" data-format="xlsx">Unduh Excel<\/button>/);
+  assert.match(html, /<button type="button" class="btn" data-aksi="ekspor" data-format="csv">Unduh CSV<\/button>/);
+  assert.match(htmlDashboard({ ...awal, data, sibuk: true }), /disabled data-aksi="ekspor" data-format="csv"/);
+});
+
+test("layar: ekspor memakai data dan filter yang sedang tampil, bukan isian formulir", async () => {
+  const klien = { ringkasan: async () => ({ ringkasan: semua.ringkasan, cabang: [normal(utama)] }) };
+  const l = layarPalsu({ klien, klienCabang: klienCabangPalsu });
+  l.klik("csv");
+  assert.equal(l.unduhan.length, 0, "belum ada data");
+  await giliran();
+  // Isian diubah tetapi belum ditampilkan: nama berkas tetap sesuai filter yang dimuat.
+  l.kolom["#dashboard-dari"].value = "2024-01-01";
+  l.klik("csv");
+  l.klik("xlsx");
+  l.klik("pdf");
+  assert.equal(l.unduhan.length, 2);
+  assert.equal(l.unduhan[0].nama, "laporan-laba-kotor_semua-cabang_2025-05-01_2025-05-12.csv");
+  assert.match(l.unduhan[0].isi, /Toko Utama Sidoarjo,18450000,14760000,3690000,412/);
+  assert.equal(l.unduhan[0].mime, "text/csv;charset=utf-8");
+  assert.equal(l.unduhan[1].nama, "laporan-laba-kotor_semua-cabang_2025-05-01_2025-05-12.xlsx");
+  assert.ok(l.unduhan[1].isi instanceof Uint8Array);
+});
+
+test("layar: ekspor per cabang memuat nama cabang pada berkas; kegagalan membuat berkas ditampilkan", async () => {
+  const klien = { ringkasan: async () => ({ ringkasan: semua.ringkasan, cabang: [normal(utama)] }) };
+  const l = layarPalsu({ klien, klienCabang: klienCabangPalsu });
+  await giliran();
+  l.kolom["#dashboard-cabang"].value = "1";
+  l.kirim();
+  await giliran();
+  l.klik("csv");
+  assert.equal(l.unduhan[0].nama, "laporan-laba-kotor_toko-utama-sidoarjo_2025-05-01_2025-05-12.csv");
+
+  const gagal = layarPalsu({ klien, klienCabang: klienCabangPalsu, unduh: () => { throw new Error("x"); } });
+  await giliran();
+  gagal.klik("csv");
+  assert.match(gagal.akar.innerHTML, /Berkas gagal dibuat/);
 });
 
 test("layar: respons terlambat diabaikan setelah layar lepas dari DOM", async () => {
