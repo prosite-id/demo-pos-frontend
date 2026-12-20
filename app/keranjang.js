@@ -1,3 +1,6 @@
+import {
+  adalahMetode, buatKunci, butuhReferensi, hitungKembalian, panelBayar, panelBerhasil, validasiBayar,
+} from "./bayar.js";
 import { GalatApi, pemanggilApi } from "./cabang.js";
 import { esc, formatRupiah, kolom, panel, peringatan, tombol } from "./komponen.js";
 import { MAKS_QTY, panelTahan } from "./tahan.js";
@@ -115,36 +118,49 @@ function tabelKeranjang(keranjang, sibuk) {
 }
 
 // state: {keranjang, hasil: null|[produk], galat, info, form: {nilai: {kueri, jumlah}, galat: {kueri?, jumlah?}},
-//         tahanAktif, tahan: null|[transaksi ditahan], tahanGagal, sibuk}
-// Tombol dan daftar transaksi ditahan hanya tampil bila `tahanAktif`; `sibuk` = permintaan tahan/lanjut berjalan.
+//         tahanAktif, tahan: null|[transaksi ditahan], tahanGagal, bayarAktif, bayar: null|{metode, nilai, galat, kunci},
+//         struk: null|hasil pembayaran, sibuk}
+// Tombol dan daftar transaksi ditahan hanya tampil bila `tahanAktif`; `sibuk` = permintaan tahan/lanjut/bayar berjalan.
+// Tombol Bayar hanya tampil bila `bayarAktif`; selama `bayar` terisi (panel pembayaran terbuka) keranjang terkunci.
 // Id kolom tidak boleh bentrok dengan formulir login maupun layar shift.
 export function htmlKasir(state) {
-  const { keranjang, hasil = null, galat = "", info = "", form, tahanAktif = false, tahan = null, tahanGagal = false, sibuk = false } = state;
+  const {
+    keranjang, hasil = null, galat = "", info = "", form, tahanAktif = false, tahan = null, tahanGagal = false,
+    bayarAktif = false, bayar = null, struk = null, sibuk = false,
+  } = state;
   const { total, jumlahItem } = ringkasan(keranjang);
+  const terkunci = sibuk || Boolean(bayar);
   const utama = [];
   if (galat) utama.push(peringatan({ judul: "Gagal", teks: galat }));
   else if (info) utama.push(peringatan({ teks: info }));
-  utama.push(panel({
-    judul: "Cari Barang",
-    isi: `<form id="form-kasir-cari" novalidate><div class="fields">${
-      kolom({ id: "kasir-cari", label: "Scan barcode / ketik nama", nilai: form.nilai.kueri, galat: form.galat.kueri })
-    }${
-      kolom({ id: "kasir-jumlah", label: "Jumlah", nilai: form.nilai.jumlah, galat: form.galat.jumlah })
-    }</div><div class="actions">${tombol({ teks: "Tambah", varian: "primary", tipe: "submit" })}</div></form>`,
-  }));
-  if (hasil?.length) utama.push(daftarHasil(hasil));
-  utama.push(panel({ judul: "Keranjang", isi: tabelKeranjang(keranjang, sibuk) }));
+  if (struk) utama.push(panelBerhasil({ hasil: struk }));
+  if (bayar) {
+    utama.push(panelBayar({ bayar, total, sibuk }));
+  } else {
+    utama.push(panel({
+      judul: "Cari Barang",
+      isi: `<form id="form-kasir-cari" novalidate><div class="fields">${
+        kolom({ id: "kasir-cari", label: "Scan barcode / ketik nama", nilai: form.nilai.kueri, galat: form.galat.kueri })
+      }${
+        kolom({ id: "kasir-jumlah", label: "Jumlah", nilai: form.nilai.jumlah, galat: form.galat.jumlah })
+      }</div><div class="actions">${tombol({ teks: "Tambah", varian: "primary", tipe: "submit" })}</div></form>`,
+    }));
+    if (hasil?.length) utama.push(daftarHasil(hasil));
+  }
+  utama.push(panel({ judul: "Keranjang", isi: tabelKeranjang(keranjang, terkunci) }));
+  const aksi = [
+    bayarAktif ? tombol({ teks: "Bayar", varian: "primary", disabled: terkunci || !keranjang.length, data: { aksi: "bayar" } }) : "",
+    tahanAktif ? tombol({ teks: "Tahan", label: "Tahan transaksi", disabled: terkunci || !keranjang.length, data: { aksi: "tahan" } }) : "",
+  ].join("");
   const samping = [panel({
     judul: "Total Belanja",
-    isi: `<p class="total">${esc(formatRupiah(total))}</p><p class="muted">${esc(jumlahItem)} item</p>${
-      tahanAktif ? `<div class="actions">${tombol({ teks: "Tahan", label: "Tahan transaksi", disabled: sibuk || !keranjang.length, data: { aksi: "tahan" } })}</div>` : ""
-    }`,
+    isi: `<p class="total">${esc(formatRupiah(total))}</p><p class="muted">${esc(jumlahItem)} item</p>${aksi ? `<div class="actions">${aksi}</div>` : ""}`,
   })];
   if (tahanAktif) samping.push(panelTahan({ daftar: tahan, gagal: tahanGagal, bisaLanjut: !keranjang.length, sibuk }));
   return `<div class="dua-kolom"><div class="blocks">${utama.join("")}</div><div class="blocks">${samping.join("")}</div></div>`;
 }
 
-export function stateAwal(tahanAktif = false) {
+export function stateAwal(tahanAktif = false, bayarAktif = false) {
   return {
     keranjang: [],
     hasil: null,
@@ -154,6 +170,9 @@ export function stateAwal(tahanAktif = false) {
     tahanAktif,
     tahan: null,
     tahanGagal: false,
+    bayarAktif,
+    bayar: null,
+    struk: null,
     sibuk: false,
   };
 }
@@ -171,12 +190,14 @@ function selektorFokus(el) {
 // `klienTahan` (opsional, dari tahan.js) mengaktifkan tombol tahan transaksi dan daftar transaksi ditahan;
 // daftar itu baru dimuat lewat `muatTahan()` (dipanggil saat shift terbuka). `saatTahanBerubah(jumlah)`
 // dipanggil setiap jumlah transaksi ditahan berubah.
-export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, saatTahanBerubah }) {
+// `klienBayar` (opsional, dari bayar.js) mengaktifkan tombol Bayar dan panel pembayaran tunai/QRIS/transfer.
+export function pasangLayarKasir({ wadah, klien, klienTahan, klienBayar, saatSesiBerakhir, saatTahanBerubah }) {
   const akar = wadah.ownerDocument.createElement("div");
   akar.className = "blocks";
   wadah.replaceChildren(akar);
   const tahanAktif = Boolean(klienTahan);
-  let state = stateAwal(tahanAktif);
+  const bayarAktif = Boolean(klienBayar);
+  let state = stateAwal(tahanAktif, bayarAktif);
   let urutan = 0; // naik tiap pencarian baru: hanya daftar dari pencarian terakhir yang ditampilkan
   let generasi = 0; // naik hanya saat keranjang dikosongkan: respons scan sebelum itu harus dibuang
   let urutanTahan = 0; // naik tiap daftar ditahan berubah: hanya pemuatan terbaru yang boleh menimpa daftar
@@ -187,6 +208,10 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
     const { nilai } = state.form;
     nilai.kueri = bacaIsian("kasir-cari") ?? nilai.kueri;
     nilai.jumlah = bacaIsian("kasir-jumlah") ?? nilai.jumlah;
+    if (state.bayar) {
+      state.bayar.nilai.nominal = bacaIsian("bayar-nominal") ?? state.bayar.nilai.nominal;
+      state.bayar.nilai.referensi = bacaIsian("bayar-referensi") ?? state.bayar.nilai.referensi;
+    }
   }
   // Ubah state sekaligus isian di DOM, kalau tidak `simpanIsian` menimpa state dengan teks lama.
   function setIsian(kunci, id, nilai) {
@@ -212,6 +237,7 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
     state.keranjang = hasil.keranjang;
     state.galat = hasil.galat;
     state.info = hasil.galat ? "" : `${produk.nama} ditambahkan (${jumlah}).`;
+    state.struk = null;
   }
 
   async function proses(kueri, jumlah, giliran) {
@@ -355,6 +381,7 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
       if (basi()) return false;
       state.keranjang = dilanjutkan.item;
       state.hasil = null;
+      state.struk = null;
       state.info = "Transaksi ditahan dilanjutkan.";
       if (Array.isArray(state.tahan)) {
         urutanTahan += 1;
@@ -367,9 +394,70 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
     });
   }
 
+  const totalSaatIni = () => ringkasan(state.keranjang).total;
+  const tandaBayar = ({ metode, nilai }) => `${metode}|${Number(nilai.nominal)}|${butuhReferensi(metode) ? nilai.referensi.trim() : ""}`;
+
+  function mulaiBayar() {
+    if (!bayarAktif || state.bayar || !state.keranjang.length) return;
+    if (menunggu > 0) {
+      state.galat = "Tunggu pemindaian selesai sebelum membayar.";
+      return gambar();
+    }
+    state.galat = "";
+    state.info = "";
+    state.struk = null;
+    state.hasil = null;
+    state.bayar = { metode: "tunai", nilai: { nominal: String(totalSaatIni()), referensi: "" }, galat: {}, kunci: buatKunci(), tanda: "" };
+    gambar("#bayar-nominal");
+  }
+
+  function pilihMetode(metode) {
+    if (!state.bayar || !adalahMetode(metode)) return;
+    state.bayar.metode = metode;
+    state.bayar.galat = {};
+    // QRIS/transfer dicatat pas sesuai total; tunai tetap boleh berbeda (kembalian).
+    if (metode !== "tunai") {
+      state.bayar.nilai.nominal = String(totalSaatIni());
+      const el = akar.querySelector("#bayar-nominal");
+      if (el) el.value = state.bayar.nilai.nominal; // kalau tidak, `gambar` menimpa state dengan isian lama
+    }
+    gambar();
+  }
+
+  // Satu `kunci` dipakai untuk semua percobaan bayar pada panel yang sama, agar server tidak mencatat ganda.
+  function bayarKeranjang() {
+    if (!bayarAktif || !state.bayar || !state.keranjang.length) return;
+    simpanIsian();
+    const { metode, nilai, kunci, tanda } = state.bayar;
+    state.bayar.galat = validasiBayar({ metode, total: totalSaatIni(), nominal: nilai.nominal, referensi: nilai.referensi });
+    if (Object.keys(state.bayar.galat).length) return gambar();
+    if (tanda && tanda !== tandaBayar(state.bayar)) {
+      state.galat = "Pembayaran sebelumnya belum dipastikan. Kirim ulang dengan data yang sama, atau batalkan dan periksa riwayat transaksi sebelum membayar lagi.";
+      return gambar();
+    }
+    return denganServer(async (basi) => {
+      let hasil;
+      try {
+        hasil = await klienBayar.bayar({ kunci, keranjang: state.keranjang, metode, nominal: nilai.nominal, referensi: nilai.referensi });
+      } catch (err) {
+        const pasti = err.status >= 400 && err.status < 500;
+        if (!basi() && !pasti) state.bayar.tanda = tandaBayar(state.bayar);
+        throw pasti ? err : new GalatApi(`${err.message} Pembayaran mungkin sudah tercatat: tekan Konfirmasi Pembayaran lagi untuk memastikan (tidak akan tercatat dua kali).`, err.status);
+      }
+      if (basi()) return false;
+      state.keranjang = [];
+      state.hasil = null;
+      state.bayar = null;
+      state.struk = hasil;
+      return true;
+    });
+  }
+
   akar.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (e.target.id !== "form-kasir-cari" || state.sibuk) return;
+    if (state.sibuk) return;
+    if (e.target.id === "form-bayar") return bayarKeranjang();
+    if (e.target.id !== "form-kasir-cari" || state.bayar) return;
     simpanIsian();
     state.form.galat = validasiCari(state.form.nilai);
     if (Object.keys(state.form.galat).length) return gambar();
@@ -393,6 +481,16 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
     const { aksi, id } = el.dataset;
     if (state.sibuk) return;
     simpanIsian();
+    // Selama panel pembayaran terbuka keranjang terkunci: hanya aksi bayar-* yang berlaku.
+    if (state.bayar && !aksi.startsWith("bayar-")) return;
+    if (aksi === "bayar") return mulaiBayar();
+    if (aksi === "bayar-metode") return pilihMetode(id);
+    if (aksi === "bayar-batal" || aksi === "bayar-selesai") {
+      if (aksi === "bayar-batal") state.bayar = null;
+      else state.struk = null;
+      state.galat = "";
+      return gambar("#kasir-cari");
+    }
     if (aksi === "tahan") return tahanKeranjang();
     if (aksi === "lanjut") return lanjutkan(id);
     if (aksi === "muat-tahan") return muatTahan();
@@ -416,6 +514,14 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
     gambar();
   });
 
+  // Kembalian tunai dihitung langsung saat mengetik tanpa menggambar ulang (fokus dan kursor tetap).
+  akar.addEventListener("input", (e) => {
+    if (!state.bayar || state.bayar.metode !== "tunai" || e.target.id !== "bayar-nominal") return;
+    simpanIsian();
+    const el = akar.querySelector("#bayar-kembalian");
+    if (el) el.textContent = formatRupiah(hitungKembalian({ metode: "tunai", total: totalSaatIni(), nominal: state.bayar.nilai.nominal }));
+  });
+
   gambar();
   return {
     akar,
@@ -424,7 +530,7 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, saatSesiBerakhir, s
     kosongkan() {
       urutan += 1;
       generasi += 1;
-      state = stateAwal(tahanAktif);
+      state = stateAwal(tahanAktif, bayarAktif);
       // Tanpa `gambar()`: simpanIsian akan menyalin isian lama dari DOM ke state yang baru.
       if (akar.isConnected) akar.innerHTML = htmlKasir(state);
     },

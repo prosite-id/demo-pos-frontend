@@ -1,6 +1,7 @@
 import {
   CABANG, PERAN, TERMINAL, bacaSesi, hapusSesi, layarAktif, login, menuUntukPeran, simpanSesi, validasiLogin,
 } from "./auth.js";
+import { klienBayar } from "./bayar.js";
 import { klienCabang, pasangLayarCabang } from "./cabang.js";
 import { klienKatalog, pasangLayarKasir } from "./keranjang.js";
 import { panel, peringatan } from "./komponen.js";
@@ -67,6 +68,7 @@ function renderApp(sesi) {
       wadah: wadahKasir,
       klien: klienKatalog({ token: sesi.token }),
       klienTahan: klienTahan({ token: sesi.token }),
+      klienBayar: klienBayar({ token: sesi.token }),
       saatSesiBerakhir,
       saatTahanBerubah: (jumlah) => layarShift?.setDitahan(jumlah),
     });
