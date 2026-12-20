@@ -1,5 +1,6 @@
 import { GalatApi, pemanggilApi } from "./cabang.js";
 import { deretanStat, esc, formatRupiah, kolom, panel, tombol } from "./komponen.js";
+import { panelStruk } from "./struk.js";
 
 export const MAKS_NOMINAL = 999999999;
 export const METODE = [
@@ -123,8 +124,8 @@ export function panelBayar({ bayar, total, sibuk = false }) {
   return panel({ judul: "Pembayaran", isi });
 }
 
-// hasil: keluaran klienBayar().bayar. Cetak struk dikerjakan terpisah.
-export function panelBerhasil({ hasil }) {
+// hasil: keluaran klienBayar().bayar; struk (opsional): {teks, ukuran} dari struk.js untuk pratinjau dan cetak.
+export function panelBerhasil({ hasil, struk = null }) {
   const stat = [
     { nilai: hasil.nomor, label: "No. Transaksi" },
     { nilai: formatRupiah(hasil.total), label: "Total" },
@@ -132,8 +133,9 @@ export function panelBerhasil({ hasil }) {
   ];
   if (hasil.metode === "tunai") stat.push({ nilai: formatRupiah(hasil.kembalian), label: "Kembalian" });
   const referensi = hasil.referensi ? `<p class="muted">No. referensi EDC: ${esc(hasil.referensi)}</p>` : "";
-  return panel({
+  const berhasil = panel({
     judul: "Pembayaran Berhasil",
     isi: `${deretanStat(stat)}${referensi}<div class="actions">${tombol({ teks: "Transaksi Baru", varian: "primary", data: { aksi: "bayar-selesai" } })}</div>`,
   });
+  return struk ? berhasil + panelStruk(struk) : berhasil;
 }
