@@ -7,6 +7,7 @@ import { klienKatalog, pasangLayarKasir } from "./keranjang.js";
 import { panel, peringatan } from "./komponen.js";
 import { klienPengguna, pasangLayarPengguna } from "./pengguna.js";
 import { klienPenyesuaian } from "./penyesuaian.js";
+import { klienPo, pasangLayarPo } from "./po.js";
 import { klienProduk, pasangLayarProduk } from "./produk.js";
 import { klienRiwayat, pasangLayarRiwayat } from "./riwayat.js";
 import { klienShift, pasangLayarShift } from "./shift.js";
@@ -83,6 +84,8 @@ function renderApp(sesi) {
       profil: { cabang: sesi.cabang },
       saatSesiBerakhir,
     });
+  } else if (aktif?.id === "po") {
+    pasangLayarPo({ wadah: $("isi-layar"), klien: klienPo({ token: sesi.token }), saatSesiBerakhir });
   } else if (aktif?.id === "void-refund") {
     pasangLayarVoidRefund({ wadah: $("isi-layar"), klien: klienVoidRefund({ token: sesi.token }), saatSesiBerakhir });
   } else if (aktif?.id === "kasir") {
