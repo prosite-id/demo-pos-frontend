@@ -1,6 +1,7 @@
 import {
   CABANG, PERAN, TERMINAL, bacaSesi, hapusSesi, layarAktif, login, menuUntukPeran, simpanSesi, validasiLogin,
 } from "./auth.js";
+import { panel, peringatan } from "./komponen.js";
 
 const $ = (id) => document.getElementById(id);
 const store = window.sessionStorage;
@@ -38,6 +39,8 @@ function renderApp(sesi) {
 
   $("judul-layar").textContent = aktif?.judul ?? "Tidak ada menu";
   $("tujuan-layar").textContent = aktif?.tujuan ?? "Peran ini belum memiliki layar.";
+  // Isi layar dikerjakan task berikutnya dengan komponen dari komponen.js.
+  $("isi-layar").innerHTML = aktif ? panel({ isi: peringatan({ teks: "Isi layar ini belum tersedia." }) }) : "";
   if (aktif && layarDariHash() !== aktif.id) history.replaceState(null, "", `#${aktif.id}`);
 }
 
