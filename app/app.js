@@ -8,7 +8,8 @@ import { panel, peringatan } from "./komponen.js";
 import { klienPengguna, pasangLayarPengguna } from "./pengguna.js";
 import { klienPenyesuaian } from "./penyesuaian.js";
 import { klienPo, pasangLayarPo } from "./po.js";
-import { klienProduk, pasangLayarProduk } from "./produk.js";
+import { klienProduk } from "./produk.js";
+import { klienPromo, pasangLayarMaster } from "./promo.js";
 import { klienRiwayat, pasangLayarRiwayat } from "./riwayat.js";
 import { klienShift, pasangLayarShift } from "./shift.js";
 import { klienStok, pasangLayarStok } from "./stok.js";
@@ -70,7 +71,12 @@ function renderApp(sesi) {
   } else if (aktif?.id === "pengguna") {
     pasangLayarPengguna({ wadah: $("isi-layar"), klien: klienPengguna({ token: sesi.token }), saatSesiBerakhir });
   } else if (aktif?.id === "master") {
-    pasangLayarProduk({ wadah: $("isi-layar"), klien: klienProduk({ token: sesi.token }), saatSesiBerakhir });
+    pasangLayarMaster({
+      wadah: $("isi-layar"),
+      klienProduk: klienProduk({ token: sesi.token }),
+      klien: klienPromo({ token: sesi.token }),
+      saatSesiBerakhir,
+    });
   } else if (aktif?.id === "riwayat") {
     pasangLayarRiwayat({
       wadah: $("isi-layar"), klien: klienRiwayat({ token: sesi.token }), profil: { cabang: sesi.cabang }, saatSesiBerakhir,
