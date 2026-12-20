@@ -12,7 +12,7 @@ const POLA_PIN = /^\d{4,6}$/;
 
 const sama = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
-function galatPin(pin, wajib) {
+export function galatPin(pin, wajib) {
   const p = String(pin ?? "");
   if (!p) return wajib ? "PIN supervisor wajib diisi." : "";
   return POLA_PIN.test(p) ? "" : "PIN harus 4–6 digit angka.";

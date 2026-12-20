@@ -9,6 +9,7 @@ export const TERMINAL = ["Kasir 1"];
 
 // Layar mengikuti prototipe/index.html (layar 2–8); layar 1 adalah Login.
 // Layar "cabang" (T-249), "pengguna" (T-250), dan "riwayat" (T-259) belum ada di prototipe.
+// Layar "void-refund" (T-261) hanya untuk persetujuan Kepala Toko; Kasir tidak punya layar ini.
 export const LAYAR = Object.freeze([
   { id: "kasir", judul: "Layar Kasir", tujuan: "Kasir membuka shift, scan barcode atau cari nama barang, dan menyusun keranjang belanja.", peran: ["kasir"] },
   { id: "pembayaran", judul: "Pembayaran & Struk", tujuan: "Kasir memilih cara bayar, mencatat nominal dan nomor referensi EDC, lalu mencetak struk.", peran: ["kasir"] },

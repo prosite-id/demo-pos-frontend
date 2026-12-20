@@ -10,6 +10,7 @@ import { klienProduk, pasangLayarProduk } from "./produk.js";
 import { klienRiwayat, pasangLayarRiwayat } from "./riwayat.js";
 import { klienShift, pasangLayarShift } from "./shift.js";
 import { klienTahan } from "./tahan.js";
+import { klienVoidRefund, pasangLayarVoidRefund } from "./voidrefund.js";
 
 const $ = (id) => document.getElementById(id);
 const store = window.sessionStorage;
@@ -62,6 +63,8 @@ function renderApp(sesi) {
     pasangLayarRiwayat({
       wadah: $("isi-layar"), klien: klienRiwayat({ token: sesi.token }), profil: { cabang: sesi.cabang }, saatSesiBerakhir,
     });
+  } else if (aktif?.id === "void-refund") {
+    pasangLayarVoidRefund({ wadah: $("isi-layar"), klien: klienVoidRefund({ token: sesi.token }), saatSesiBerakhir });
   } else if (aktif?.id === "kasir") {
     // Keranjang hanya tampil selama ada shift terbuka; shift ditutup berarti keranjang dikosongkan.
     const wadahKasir = document.createElement("div");
