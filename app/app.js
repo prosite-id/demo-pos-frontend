@@ -1,0 +1,97 @@
+import {
+  CABANG, PERAN, TERMINAL, bacaSesi, hapusSesi, layarAktif, login, menuUntukPeran, simpanSesi, validasiLogin,
+} from "./auth.js";
+
+const $ = (id) => document.getElementById(id);
+const store = window.sessionStorage;
+
+function isiPilihan(select, opsi) {
+  select.replaceChildren(...opsi.map((o) => new Option(o, o)));
+}
+
+function tampilkanGalat(galat) {
+  for (const f of ["username", "password", "cabang", "terminal"]) {
+    $(`galat-${f}`).textContent = galat[f] ?? "";
+  }
+}
+
+function layarDariHash() {
+  return location.hash.replace(/^#/, "");
+}
+
+function renderApp(sesi) {
+  const aktif = layarAktif(sesi.peran, layarDariHash());
+  $("halaman-login").hidden = true;
+  $("halaman-app").hidden = false;
+  $("info-pengguna").textContent = `${sesi.nama} · ${PERAN[sesi.peran]}${sesi.terminal ? ` · ${sesi.terminal}` : ""} · ${sesi.cabang}`;
+
+  const nav = $("menu");
+  nav.replaceChildren(
+    ...menuUntukPeran(sesi.peran).map((l) => {
+      const a = document.createElement("a");
+      a.href = `#${l.id}`;
+      a.textContent = l.judul;
+      if (l.id === aktif?.id) a.setAttribute("aria-current", "page");
+      return a;
+    }),
+  );
+
+  $("judul-layar").textContent = aktif?.judul ?? "Tidak ada menu";
+  $("tujuan-layar").textContent = aktif?.tujuan ?? "Peran ini belum memiliki layar.";
+  if (aktif && layarDariHash() !== aktif.id) history.replaceState(null, "", `#${aktif.id}`);
+}
+
+function renderLogin() {
+  $("halaman-app").hidden = true;
+  $("halaman-login").hidden = false;
+  $("form-login").reset();
+  tampilkanGalat({});
+  $("galat-form").textContent = "";
+}
+
+function render() {
+  const sesi = bacaSesi(store);
+  if (sesi) renderApp(sesi);
+  else renderLogin();
+}
+
+isiPilihan($("cabang"), CABANG);
+isiPilihan($("terminal"), TERMINAL);
+
+$("form-login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const data = {
+    username: $("username").value.trim(),
+    password: $("password").value,
+    cabang: $("cabang").value,
+    terminal: $("terminal").value,
+  };
+  const galat = validasiLogin(data);
+  tampilkanGalat(galat);
+  $("galat-form").textContent = "";
+  if (Object.keys(galat).length) return;
+
+  const tombol = $("tombol-masuk");
+  tombol.disabled = true;
+  try {
+    const sesi = await login(data);
+    // Terminal kasir hanya relevan untuk peran Kasir.
+    if (sesi.peran !== "kasir") delete sesi.terminal;
+    simpanSesi(store, sesi);
+    location.hash = "";
+    render();
+  } catch (err) {
+    $("galat-form").textContent = err.message;
+  } finally {
+    tombol.disabled = false;
+  }
+});
+
+$("tombol-keluar").addEventListener("click", () => {
+  hapusSesi(store);
+  location.hash = "";
+  render();
+});
+
+window.addEventListener("hashchange", render);
+render();
