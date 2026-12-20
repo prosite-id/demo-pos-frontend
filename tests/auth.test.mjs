@@ -22,15 +22,22 @@ function fetchPalsu(status, body) {
 }
 
 test("menu Kasir hanya layar kasir dan pembayaran", () => {
-  assert.deepEqual(judul("kasir"), ["Layar Kasir", "Pembayaran & Struk"]);
+  assert.deepEqual(judul("kasir"), ["Layar Kasir", "Pembayaran & Struk", "Riwayat Transaksi"]);
 });
 
-test("menu Kepala Toko: approval void/refund, stok, PO", () => {
-  assert.deepEqual(judul("kepala_toko"), ["Persetujuan Void/Refund", "Stok & Transfer Antar Cabang", "PO & Penerimaan Barang"]);
+test("menu Kepala Toko: approval void/refund, stok, PO, riwayat", () => {
+  assert.deepEqual(judul("kepala_toko"), ["Persetujuan Void/Refund", "Stok & Transfer Antar Cabang", "PO & Penerimaan Barang", "Riwayat Transaksi"]);
 });
 
-test("menu Owner: PO, master produk, cabang & terminal, pengguna & PIN, dashboard", () => {
-  assert.deepEqual(judul("owner"), ["PO & Penerimaan Barang", "Master Produk & Promo", "Cabang & Terminal Kasir", "Pengguna & PIN Supervisor", "Dashboard & Laporan Owner"]);
+test("menu Owner: PO, master produk, cabang & terminal, pengguna & PIN, dashboard, riwayat", () => {
+  assert.deepEqual(judul("owner"), ["PO & Penerimaan Barang", "Master Produk & Promo", "Cabang & Terminal Kasir", "Pengguna & PIN Supervisor", "Dashboard & Laporan Owner", "Riwayat Transaksi"]);
+});
+
+test("riwayat transaksi bukan layar awal peran mana pun", () => {
+  for (const p of ["kasir", "kepala_toko", "owner"]) {
+    assert.equal(bolehAkses(p, "riwayat"), true);
+    assert.notEqual(layarAktif(p, "").id, "riwayat");
+  }
 });
 
 test("peran tidak dikenal tidak mendapat menu", () => {

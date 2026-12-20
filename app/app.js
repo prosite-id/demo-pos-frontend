@@ -7,6 +7,7 @@ import { klienKatalog, pasangLayarKasir } from "./keranjang.js";
 import { panel, peringatan } from "./komponen.js";
 import { klienPengguna, pasangLayarPengguna } from "./pengguna.js";
 import { klienProduk, pasangLayarProduk } from "./produk.js";
+import { klienRiwayat, pasangLayarRiwayat } from "./riwayat.js";
 import { klienShift, pasangLayarShift } from "./shift.js";
 import { klienTahan } from "./tahan.js";
 
@@ -57,6 +58,10 @@ function renderApp(sesi) {
     pasangLayarPengguna({ wadah: $("isi-layar"), klien: klienPengguna({ token: sesi.token }), saatSesiBerakhir });
   } else if (aktif?.id === "master") {
     pasangLayarProduk({ wadah: $("isi-layar"), klien: klienProduk({ token: sesi.token }), saatSesiBerakhir });
+  } else if (aktif?.id === "riwayat") {
+    pasangLayarRiwayat({
+      wadah: $("isi-layar"), klien: klienRiwayat({ token: sesi.token }), profil: { cabang: sesi.cabang }, saatSesiBerakhir,
+    });
   } else if (aktif?.id === "kasir") {
     // Keranjang hanya tampil selama ada shift terbuka; shift ditutup berarti keranjang dikosongkan.
     const wadahKasir = document.createElement("div");
