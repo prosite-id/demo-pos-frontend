@@ -75,6 +75,8 @@ Tab **Stok Masuk** dan **Stok Opname** (`penyesuaian.js`, khusus Kepala Toko; me
 
 - `GET /api/stok/minimum` → `[{id, cabang, nama, stok, stokMin}]`: barang yang stoknya di bawah minimum (Kepala Toko: cabang sesi; Owner: semua cabang). Satu entri tidak valid membuat seluruh daftar ditolak sebagai "Respons server tidak valid"; klien membuang entri yang stoknya tidak di bawah minimum.
 
+Panduan **UAT dan pelatihan pengguna** toko utama (skenario per peran, rencana sesi pelatihan, dan lembar persetujuan) ada di `docs/uat-pelatihan.md`; `tests/uat.test.mjs` menjaganya tetap selaras dengan menu per peran di `auth.js`.
+
 Pilihan cabang/terminal di halaman login masih daftar tetap (`CABANG`, `TERMINAL` di `auth.js`).
 
 Login memanggil `POST /api/auth/login` (`{username, password, cabang, terminal?}`) dan mengharapkan `{token, pengguna: {nama, peran}}` dengan `peran` = `kasir` | `kepala_toko` | `owner`. Hak akses tetap harus ditegakkan server.
