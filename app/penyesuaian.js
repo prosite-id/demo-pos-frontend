@@ -146,8 +146,9 @@ export const stateMasukAwal = () => ({ form: { barang: "", jumlah: "", keteranga
 export const stateOpnameAwal = () => ({ fisik: {}, catatan: "", galatForm: {}, hasil: null, kunci: buatKunci(), tanda: "" });
 
 // Id isian stok fisik per barang; id dari server bisa berisi karakter apa saja, jadi dicari lewat atribut.
+// Kutip dan backslash di-escape dengan backslash, karakter kontrol (mis. baris baru) dengan kode heksadesimal.
 export const idFisik = (idBarang) => `opname-fisik-${idBarang}`;
-export const pilihId = (id) => `[id="${String(id).replace(/["\\]/g, "\\$&")}"]`;
+export const pilihId = (id) => `[id="${String(id).replace(/["\\\u0000-\u001f\u007f]/g, (c) => (c === '"' || c === "\\" ? `\\${c}` : `\\${c.charCodeAt(0).toString(16)} `))}"]`;
 
 const mulaiMuat = (teks, sibuk, aksi) => panel({ isi: peringatan({ teks: sibuk ? teks.memuat : teks.belum }) })
   + `<div class="actions">${tombol({ teks: "Muat Ulang", data: { aksi }, disabled: sibuk })}</div>`;
@@ -159,7 +160,7 @@ export function htmlMasuk({ masuk, stok, cabang, sibuk }) {
   const { form, galatForm = {} } = masuk;
   const opsiBarang = [{ nilai: "", teks: "Pilih barang" }, ...stok.map((s) => ({ nilai: s.id, teks: `${s.nama} (stok ${s.stok})` }))];
   const tanpaBarang = stok.length ? "" : peringatan({ teks: "Belum ada barang di cabang ini." });
-  return panel({
+  const formulir = panel({
     judul: cabang ? `Catat Stok Masuk ke ${cabang}` : "Catat Stok Masuk",
     isi: `${tanpaBarang}<form id="form-masuk" novalidate><div class="fields">${
       kolom({ id: "masuk-barang", label: "Barang", opsi: opsiBarang, nilai: form.barang, galat: galatForm.barang })
@@ -169,6 +170,7 @@ export function htmlMasuk({ masuk, stok, cabang, sibuk }) {
       kolom({ id: "masuk-keterangan", label: "Keterangan (opsional, mis. no. surat jalan)", nilai: form.keterangan, galat: galatForm.keterangan, lebar: true })
     }</div><div class="actions">${tombol({ teks: "Catat Stok Masuk", varian: "primary", tipe: "submit", disabled: sibuk || !stok.length })}</div></form>`,
   });
+  return formulir + `<div class="actions">${tombol({ teks: "Muat Ulang", data: { aksi: "masuk-muat" }, disabled: sibuk })}</div>`;
 }
 
 function tabelHasilOpname(hasil) {

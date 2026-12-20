@@ -151,6 +151,7 @@ test("klien penyesuaian: respons tidak valid ditolak, galat status diteruskan", 
 test("pilihId: id dari server di-escape untuk selektor atribut", () => {
   assert.equal(pilihId(idFisik("4")), '[id="opname-fisik-4"]');
   assert.equal(pilihId('a"b\\c'), '[id="a\\"b\\\\c"]');
+  assert.equal(pilihId("a\nb\tc\u007f"), '[id="a\\a b\\9 c\\7f "]');
 });
 
 const dasarMasuk = (lebih = {}) => ({ masuk: stateMasukAwal(), stok, cabang: "Toko A", sibuk: false, ...lebih });
@@ -171,6 +172,8 @@ test("htmlMasuk: memuat, belum dimuat, formulir dengan isian dan galat, tanpa ba
   assert.match(html, /Aqua &lt;b&gt;600ml&lt;\/b&gt; \(stok 240\)/);
   assert.doesNotMatch(html, /<b>600ml<\/b>/);
   assert.match(html, /<button type="submit" class="btn primary">Catat Stok Masuk<\/button>/);
+  assert.match(html, /<button type="button" class="btn" data-aksi="masuk-muat">Muat Ulang<\/button>/);
+  assert.match(htmlMasuk(dasarMasuk({ sibuk: true })), /class="btn" disabled data-aksi="masuk-muat">/);
 
   const m = stateMasukAwal();
   m.form = { barang: "4", jumlah: "24", keterangan: "SJ <1>" };
@@ -354,6 +357,7 @@ test("layar: stok masuk belum pasti memakai kunci yang sama dan menolak isian ya
   l.kirimMasuk();
   await giliran();
   assert.match(l.akar.innerHTML, /Stok masuk mungkin sudah tercatat/);
+  assert.match(l.akar.innerHTML, /data-aksi="masuk-muat"/, "tombol Muat Ulang tersedia untuk melepas kunci");
   assert.equal(p.log.muatStok, 2, "stok dimuat ulang setelah galat");
 
   l.isiMasuk({ barang: "4", jumlah: "25" });
