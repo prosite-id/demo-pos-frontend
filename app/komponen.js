@@ -23,9 +23,11 @@ function atribut(pasangan) {
     .join("");
 }
 
-export function tombol({ teks, varian = "", tipe = "button", id, disabled = false }) {
+// data: {aksi: "x"} -> data-aksi="x" (nilai di-escape).
+export function tombol({ teks, varian = "", tipe = "button", id, disabled = false, data = {} }) {
   const kelas = ["btn", varian].filter(Boolean).join(" ");
-  return `<button${atribut([["type", tipe], ["id", id], ["class", kelas], ["disabled", disabled]])}>${esc(teks)}</button>`;
+  const dataAttr = Object.entries(data).map(([k, v]) => [`data-${k}`, v]);
+  return `<button${atribut([["type", tipe], ["id", id], ["class", kelas], ["disabled", disabled], ...dataAttr])}>${esc(teks)}</button>`;
 }
 
 // opsi: daftar string atau {nilai, teks}; bila ada, kolom berupa <select>.
