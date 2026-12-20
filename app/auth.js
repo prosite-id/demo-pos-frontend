@@ -8,7 +8,7 @@ export const CABANG = ["Toko Utama Sidoarjo"];
 export const TERMINAL = ["Kasir 1"];
 
 // Layar mengikuti prototipe/index.html (layar 2–8); layar 1 adalah Login.
-// Layar "cabang" (T-249) dan "pengguna" (T-250) belum ada di prototipe.
+// Layar "cabang" (T-249), "pengguna" (T-250), dan "riwayat" (T-259) belum ada di prototipe.
 export const LAYAR = Object.freeze([
   { id: "kasir", judul: "Layar Kasir", tujuan: "Kasir membuka shift, scan barcode atau cari nama barang, dan menyusun keranjang belanja.", peran: ["kasir"] },
   { id: "pembayaran", judul: "Pembayaran & Struk", tujuan: "Kasir memilih cara bayar, mencatat nominal dan nomor referensi EDC, lalu mencetak struk.", peran: ["kasir"] },
@@ -19,6 +19,7 @@ export const LAYAR = Object.freeze([
   { id: "cabang", judul: "Cabang & Terminal Kasir", tujuan: "Owner menambah cabang dan terminal kasir, serta mengaktifkan atau menonaktifkannya.", peran: ["owner"] },
   { id: "pengguna", judul: "Pengguna & PIN Supervisor", tujuan: "Owner menambah pengguna, mengatur peran (Kasir, Kepala Toko, Owner), mengaktifkan atau menonaktifkan akun, dan mengatur PIN supervisor Kepala Toko.", peran: ["owner"] },
   { id: "dashboard", judul: "Dashboard & Laporan Owner", tujuan: "Owner melihat ringkasan semua cabang serta laporan omzet, HPP, dan laba kotor yang bisa diunduh.", peran: ["owner"] },
+  { id: "riwayat", judul: "Riwayat Transaksi", tujuan: "Melihat transaksi yang sudah dibayar menurut tanggal dan metode bayar, melihat rinciannya, dan mencetak ulang struk.", peran: ["kasir", "kepala_toko", "owner"] },
 ]);
 
 export const KUNCI_SESI = "pos-modern:sesi";
