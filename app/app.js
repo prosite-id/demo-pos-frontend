@@ -2,6 +2,7 @@ import {
   CABANG, PERAN, TERMINAL, bacaSesi, hapusSesi, layarAktif, login, menuUntukPeran, simpanSesi, validasiLogin,
 } from "./auth.js";
 import { klienCabang, pasangLayarCabang } from "./cabang.js";
+import { klienKatalog, pasangLayarKasir } from "./keranjang.js";
 import { panel, peringatan } from "./komponen.js";
 import { klienPengguna, pasangLayarPengguna } from "./pengguna.js";
 import { klienProduk, pasangLayarProduk } from "./produk.js";
@@ -55,7 +56,25 @@ function renderApp(sesi) {
   } else if (aktif?.id === "master") {
     pasangLayarProduk({ wadah: $("isi-layar"), klien: klienProduk({ token: sesi.token }), saatSesiBerakhir });
   } else if (aktif?.id === "kasir") {
-    pasangLayarShift({ wadah: $("isi-layar"), klien: klienShift({ token: sesi.token }), terminal: sesi.terminal, saatSesiBerakhir });
+    // Keranjang hanya tampil selama ada shift terbuka; shift ditutup berarti keranjang dikosongkan.
+    const wadahKasir = document.createElement("div");
+    const wadahShift = document.createElement("div");
+    wadahKasir.hidden = true;
+    $("isi-layar").replaceChildren(wadahKasir, wadahShift);
+    const kasir = pasangLayarKasir({ wadah: wadahKasir, klien: klienKatalog({ token: sesi.token }), saatSesiBerakhir });
+    pasangLayarShift({
+      wadah: wadahShift,
+      klien: klienShift({ token: sesi.token }),
+      terminal: sesi.terminal,
+      saatSesiBerakhir,
+      // Keranjang dikunci selama permintaan shift berjalan agar barang yang ditambah tidak ikut terhapus.
+      saatSibuk: (sibuk) => { wadahKasir.inert = sibuk; },
+      saatShiftBerubah: (shift) => {
+        wadahKasir.hidden = !shift;
+        if (!shift) kasir.kosongkan();
+      },
+      peringatanTutup: () => (kasir.kosong() ? "" : " Keranjang yang belum dibayar akan dikosongkan."),
+    });
   } else {
     // Isi layar lain dikerjakan task berikutnya dengan komponen dari komponen.js.
     $("isi-layar").innerHTML = aktif ? panel({ isi: peringatan({ teks: "Isi layar ini belum tersedia." }) }) : "";

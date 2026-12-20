@@ -1,0 +1,283 @@
+import { GalatApi, pemanggilApi } from "./cabang.js";
+import { esc, formatRupiah, kolom, panel, peringatan, tombol } from "./komponen.js";
+
+export const MAKS_QTY = 999;
+export const MAKS_KUERI = 100;
+const POLA_BARCODE = /^\d{8,14}$/;
+const POLA_ANGKA = /^\d+$/;
+
+// Pemindai barcode bekerja seperti papan ketik: mengetik digit lalu Enter.
+export const adalahBarcode = (kueri) => POLA_BARCODE.test(String(kueri ?? "").trim());
+
+export function validasiJumlah(jumlah) {
+  const j = String(jumlah ?? "").trim();
+  if (!j) return "Jumlah wajib diisi.";
+  if (!POLA_ANGKA.test(j) || Number(j) < 1) return "Jumlah harus angka bulat 1 atau lebih.";
+  if (Number(j) > MAKS_QTY) return `Jumlah maksimal ${MAKS_QTY}.`;
+  return "";
+}
+
+export function validasiCari({ kueri, jumlah }) {
+  const galat = {};
+  const k = String(kueri ?? "").trim();
+  if (!k) galat.kueri = "Scan barcode atau ketik nama barang.";
+  else if (k.length > MAKS_KUERI) galat.kueri = `Maksimal ${MAKS_KUERI} karakter.`;
+  const gj = validasiJumlah(jumlah);
+  if (gj) galat.jumlah = gj;
+  return galat;
+}
+
+// Keranjang: [{id, barcode, nama, harga, qty}]. Fungsi di bawah tidak mengubah argumennya.
+// Harga selalu dari server (Kasir tidak boleh mengubah harga manual); bila produk
+// yang sama ditambahkan lagi, qty digabung dan harga terbaru dari server dipakai.
+export function tambahItem(keranjang, produk, jumlah) {
+  const ada = keranjang.find((i) => i.id === produk.id);
+  const qty = (ada?.qty ?? 0) + jumlah;
+  if (qty > MAKS_QTY) return { keranjang, galat: `Jumlah ${produk.nama} maksimal ${MAKS_QTY} per transaksi.` };
+  const baris = { id: produk.id, barcode: produk.barcode, nama: produk.nama, harga: produk.hargaJual, qty };
+  return { keranjang: ada ? keranjang.map((i) => (i.id === produk.id ? baris : i)) : [...keranjang, baris], galat: "" };
+}
+
+export function ubahQty(keranjang, id, selisih) {
+  return keranjang.map((i) => (i.id === id ? { ...i, qty: Math.min(MAKS_QTY, Math.max(1, i.qty + selisih)) } : i));
+}
+
+export const hapusItem = (keranjang, id) => keranjang.filter((i) => i.id !== id);
+
+export function ringkasan(keranjang) {
+  return {
+    total: keranjang.reduce((s, i) => s + i.harga * i.qty, 0),
+    jumlahItem: keranjang.reduce((s, i) => s + i.qty, 0),
+  };
+}
+
+function normalisasi(item) {
+  if (!item || item.id === undefined || item.id === null) return null;
+  if (typeof item.nama !== "string" || item.barcode === undefined || item.barcode === null) return null;
+  const hargaJual = item.hargaJual === null || item.hargaJual === "" ? NaN : Number(item.hargaJual);
+  if (!Number.isFinite(hargaJual) || hargaJual <= 0) return null;
+  return { id: String(item.id), barcode: String(item.barcode), nama: item.nama, hargaJual, aktif: item.aktif !== false };
+}
+
+// Kontrak API (dikerjakan task backend); dipakai Kasir. Hak akses tetap ditegakkan
+// server, yang juga menghitung ulang harga dan total saat transaksi dibayar.
+// Semua permintaan membawa `Authorization: Bearer <token>`. Harga rupiah bulat.
+//   GET /api/produk/cari?q=<teks>   200 [{id, barcode, nama, hargaJual, aktif}]
+//       Mencocokkan barcode persis atau sebagian nama barang (maks. sekitar 20 hasil).
+export function klienKatalog({ token, fetchImpl = globalThis.fetch, baseUrl = "" }) {
+  const panggil = pemanggilApi({ token, fetchImpl, baseUrl });
+  return {
+    async cari(kueri) {
+      const data = await panggil("GET", `/api/produk/cari?q=${encodeURIComponent(kueri)}`);
+      if (!Array.isArray(data)) throw new GalatApi("Respons server tidak valid.", 200);
+      return data.map(normalisasi).filter((p) => p && p.aktif);
+    },
+  };
+}
+
+// Hasil: {jenis: "item", produk} (barcode cocok persis), {jenis: "daftar", hasil} (pencarian nama,
+// kasir memilih sendiri agar tidak salah barang), atau {jenis: "kosong"}.
+export async function cariBarang(klien, kueri) {
+  const k = String(kueri).trim();
+  const hasil = await klien.cari(k);
+  if (adalahBarcode(k)) {
+    const cocok = hasil.find((p) => p.barcode === k);
+    return cocok ? { jenis: "item", produk: cocok } : { jenis: "kosong" };
+  }
+  return hasil.length ? { jenis: "daftar", hasil } : { jenis: "kosong" };
+}
+
+function daftarHasil(hasil) {
+  const isi = hasil.map((p) => `<li><span>${esc(p.nama)} · ${esc(p.barcode)} · ${esc(formatRupiah(p.hargaJual))}</span>${
+    tombol({ teks: "Tambah", varian: "kecil", label: `Tambah ${p.nama}`, data: { aksi: "pilih", id: p.id } })
+  }</li>`).join("");
+  return panel({ judul: "Hasil Pencarian", isi: `<ul class="list">${isi}</ul>` });
+}
+
+function tabelKeranjang(keranjang) {
+  if (!keranjang.length) return peringatan({ teks: "Keranjang masih kosong. Scan barcode atau cari nama barang." });
+  const judul = ["Barang", "Harga", "Qty", "Subtotal", "Aksi"];
+  const kepala = judul.map((k) => `<th scope="col">${esc(k)}</th>`).join("");
+  const baris = keranjang.map((b) => {
+    const sel = [
+      esc(b.nama),
+      esc(formatRupiah(b.harga)),
+      `<span class="qty">${tombol({ teks: "−", varian: "kecil", label: `Kurangi ${b.nama}`, disabled: b.qty <= 1, data: { aksi: "kurang", id: b.id } })}<b>${esc(b.qty)}</b>${
+        tombol({ teks: "+", varian: "kecil", label: `Tambah ${b.nama}`, disabled: b.qty >= MAKS_QTY, data: { aksi: "tambah", id: b.id } })
+      }</span>`,
+      esc(formatRupiah(b.harga * b.qty)),
+      tombol({ teks: "Hapus", varian: "kecil", label: `Hapus ${b.nama}`, data: { aksi: "hapus", id: b.id } }),
+    ];
+    return `<tr>${sel.map((s, i) => `<td data-label="${esc(judul[i])}">${s}</td>`).join("")}</tr>`;
+  }).join("");
+  return `<div class="table-wrap"><table><thead><tr>${kepala}</tr></thead><tbody>${baris}</tbody></table></div>`;
+}
+
+// state: {keranjang, hasil: null|[produk], galat, info, form: {nilai: {kueri, jumlah}, galat: {kueri?, jumlah?}}}
+// Id kolom tidak boleh bentrok dengan formulir login maupun layar shift.
+export function htmlKasir(state) {
+  const { keranjang, hasil = null, galat = "", info = "", form } = state;
+  const { total, jumlahItem } = ringkasan(keranjang);
+  const utama = [];
+  if (galat) utama.push(peringatan({ judul: "Gagal", teks: galat }));
+  else if (info) utama.push(peringatan({ teks: info }));
+  utama.push(panel({
+    judul: "Cari Barang",
+    isi: `<form id="form-kasir-cari" novalidate><div class="fields">${
+      kolom({ id: "kasir-cari", label: "Scan barcode / ketik nama", nilai: form.nilai.kueri, galat: form.galat.kueri })
+    }${
+      kolom({ id: "kasir-jumlah", label: "Jumlah", nilai: form.nilai.jumlah, galat: form.galat.jumlah })
+    }</div><div class="actions">${tombol({ teks: "Tambah", varian: "primary", tipe: "submit" })}</div></form>`,
+  }));
+  if (hasil?.length) utama.push(daftarHasil(hasil));
+  utama.push(panel({ judul: "Keranjang", isi: tabelKeranjang(keranjang) }));
+  const samping = panel({
+    judul: "Total Belanja",
+    isi: `<p class="total">${esc(formatRupiah(total))}</p><p class="muted">${esc(jumlahItem)} item</p>`,
+  });
+  return `<div class="dua-kolom"><div class="blocks">${utama.join("")}</div><div class="blocks">${samping}</div></div>`;
+}
+
+export function stateAwal() {
+  return {
+    keranjang: [],
+    hasil: null,
+    galat: "",
+    info: "",
+    form: { nilai: { kueri: "", jumlah: "1" }, galat: {} },
+  };
+}
+
+// Selektor untuk mengembalikan fokus ke kontrol yang sama setelah layar digambar ulang.
+function selektorFokus(el) {
+  if (!el) return null;
+  if (el.id) return `#${el.id}`;
+  const { aksi, id } = el.dataset ?? {};
+  return aksi ? `[data-aksi="${aksi}"][data-id="${globalThis.CSS?.escape ? CSS.escape(id) : id}"]` : null;
+}
+
+// Memasang layar ke `wadah`. Mengembalikan {akar, kosongkan, kosong}; layar dianggap tidak
+// aktif lagi (respons yang terlambat diabaikan) begitu akar itu lepas dari DOM.
+export function pasangLayarKasir({ wadah, klien, saatSesiBerakhir }) {
+  const akar = wadah.ownerDocument.createElement("div");
+  akar.className = "blocks";
+  wadah.replaceChildren(akar);
+  let state = stateAwal();
+  let urutan = 0; // naik tiap pencarian baru: hanya daftar dari pencarian terakhir yang ditampilkan
+  let generasi = 0; // naik hanya saat keranjang dikosongkan: respons scan sebelum itu harus dibuang
+
+  const bacaIsian = (id) => akar.querySelector(`#${id}`)?.value;
+  function simpanIsian() {
+    const { nilai } = state.form;
+    nilai.kueri = bacaIsian("kasir-cari") ?? nilai.kueri;
+    nilai.jumlah = bacaIsian("kasir-jumlah") ?? nilai.jumlah;
+  }
+  // Ubah state sekaligus isian di DOM, kalau tidak `simpanIsian` menimpa state dengan teks lama.
+  function setIsian(kunci, id, nilai) {
+    state.form.nilai[kunci] = nilai;
+    const el = akar.querySelector(`#${id}`);
+    if (el) el.value = nilai;
+  }
+  function gambar(fokusKe = null) {
+    if (!akar.isConnected) return;
+    simpanIsian();
+    const aktif = wadah.ownerDocument.activeElement;
+    const sel = fokusKe ?? (aktif && akar.contains(aktif) ? selektorFokus(aktif) : null);
+    akar.innerHTML = htmlKasir(state);
+    const el = sel ? akar.querySelector(sel) : null;
+    if (el) {
+      el.focus();
+      if (el.setSelectionRange && el.type === "text") el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }
+
+  function masukkan(produk, jumlah) {
+    const hasil = tambahItem(state.keranjang, produk, jumlah);
+    state.keranjang = hasil.keranjang;
+    state.galat = hasil.galat;
+    state.info = hasil.galat ? "" : `${produk.nama} ditambahkan (${jumlah}).`;
+  }
+
+  async function proses(kueri, jumlah, giliran) {
+    const asal = generasi;
+    // Layar kasir hanya disembunyikan (tidak dilepas dari DOM) saat shift ditutup, jadi `isConnected` saja tidak cukup.
+    const basi = () => !akar.isConnected || asal !== generasi;
+    try {
+      const hasil = await cariBarang(klien, kueri);
+      if (basi()) return;
+      if (hasil.jenis === "item") {
+        masukkan(hasil.produk, jumlah);
+      } else if (hasil.jenis === "daftar") {
+        if (giliran === urutan) state.hasil = hasil.hasil;
+      } else {
+        state.galat = adalahBarcode(kueri) ? `Barcode ${kueri} tidak ditemukan.` : `Barang "${kueri}" tidak ditemukan.`;
+      }
+    } catch (err) {
+      if (basi()) return;
+      if (err.status === 401) {
+        saatSesiBerakhir();
+        return;
+      }
+      state.galat = err.message;
+    }
+    gambar();
+  }
+
+  akar.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (e.target.id !== "form-kasir-cari") return;
+    simpanIsian();
+    state.form.galat = validasiCari(state.form.nilai);
+    if (Object.keys(state.form.galat).length) return gambar();
+    const kueri = state.form.nilai.kueri.trim();
+    const jumlah = Number(state.form.nilai.jumlah);
+    state.galat = "";
+    state.info = "";
+    state.hasil = null;
+    // Kolom dikosongkan segera agar pemindai bisa langsung memindai barang berikutnya;
+    // untuk barcode, jumlah dipakai sekali lalu kembali ke 1 supaya tidak terbawa ke barang lain.
+    setIsian("kueri", "kasir-cari", "");
+    if (adalahBarcode(kueri)) setIsian("jumlah", "kasir-jumlah", "1");
+    urutan += 1;
+    proses(kueri, jumlah, urutan);
+    gambar("#kasir-cari");
+  });
+
+  akar.addEventListener("click", (e) => {
+    const el = e.target.closest?.("[data-aksi]");
+    if (!el) return;
+    const { aksi, id } = el.dataset;
+    simpanIsian();
+    if (aksi === "pilih") {
+      const produk = state.hasil?.find((p) => p.id === id);
+      const galat = validasiJumlah(state.form.nilai.jumlah);
+      state.form.galat = galat ? { jumlah: galat } : {};
+      if (!produk || galat) return gambar();
+      state.galat = "";
+      masukkan(produk, Number(state.form.nilai.jumlah));
+      state.hasil = null;
+      setIsian("jumlah", "kasir-jumlah", "1");
+      gambar("#kasir-cari");
+      return;
+    }
+    state.galat = "";
+    state.info = "";
+    if (aksi === "tambah") state.keranjang = ubahQty(state.keranjang, id, 1);
+    else if (aksi === "kurang") state.keranjang = ubahQty(state.keranjang, id, -1);
+    else if (aksi === "hapus") state.keranjang = hapusItem(state.keranjang, id);
+    gambar();
+  });
+
+  gambar();
+  return {
+    akar,
+    kosong: () => state.keranjang.length === 0,
+    kosongkan() {
+      urutan += 1;
+      generasi += 1;
+      state = stateAwal();
+      // Tanpa `gambar()`: simpanIsian akan menyalin isian lama dari DOM ke state yang baru.
+      if (akar.isConnected) akar.innerHTML = htmlKasir(state);
+    },
+  };
+}
