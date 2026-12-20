@@ -3,6 +3,7 @@ import {
 } from "./bayar.js";
 import { GalatApi, pemanggilApi } from "./cabang.js";
 import { esc, formatRupiah, kolom, panel, peringatan, tombol } from "./komponen.js";
+import { UKURAN_AWAL, adalahUkuran, cetakStruk, susunStruk } from "./struk.js";
 import { MAKS_QTY, panelTahan } from "./tahan.js";
 
 export { MAKS_QTY };
@@ -119,21 +120,27 @@ function tabelKeranjang(keranjang, sibuk) {
 
 // state: {keranjang, hasil: null|[produk], galat, info, form: {nilai: {kueri, jumlah}, galat: {kueri?, jumlah?}},
 //         tahanAktif, tahan: null|[transaksi ditahan], tahanGagal, bayarAktif, bayar: null|{metode, nilai, galat, kunci},
-//         struk: null|hasil pembayaran, sibuk}
+//         struk: null|{...hasil pembayaran, item: keranjang saat dibayar}, profil: null|{toko?, cabang, kasir},
+//         ukuranStruk: "58"|"80", sibuk}
+// Pratinjau dan tombol cetak struk hanya tampil bila `profil` terisi (data kepala struk).
+const rakitStruk = ({ struk, profil, ukuranStruk }) => (
+  profil && struk?.item ? { ukuran: ukuranStruk, teks: susunStruk({ profil, hasil: struk, item: struk.item, ukuran: ukuranStruk }) } : null
+);
+
 // Tombol dan daftar transaksi ditahan hanya tampil bila `tahanAktif`; `sibuk` = permintaan tahan/lanjut/bayar berjalan.
 // Tombol Bayar hanya tampil bila `bayarAktif`; selama `bayar` terisi (panel pembayaran terbuka) keranjang terkunci.
 // Id kolom tidak boleh bentrok dengan formulir login maupun layar shift.
 export function htmlKasir(state) {
   const {
     keranjang, hasil = null, galat = "", info = "", form, tahanAktif = false, tahan = null, tahanGagal = false,
-    bayarAktif = false, bayar = null, struk = null, sibuk = false,
+    bayarAktif = false, bayar = null, struk = null, profil = null, ukuranStruk = UKURAN_AWAL, sibuk = false,
   } = state;
   const { total, jumlahItem } = ringkasan(keranjang);
   const terkunci = sibuk || Boolean(bayar);
   const utama = [];
   if (galat) utama.push(peringatan({ judul: "Gagal", teks: galat }));
   else if (info) utama.push(peringatan({ teks: info }));
-  if (struk) utama.push(panelBerhasil({ hasil: struk }));
+  if (struk) utama.push(panelBerhasil({ hasil: struk, struk: rakitStruk({ struk, profil, ukuranStruk }) }));
   if (bayar) {
     utama.push(panelBayar({ bayar, total, sibuk }));
   } else {
@@ -160,7 +167,7 @@ export function htmlKasir(state) {
   return `<div class="dua-kolom"><div class="blocks">${utama.join("")}</div><div class="blocks">${samping.join("")}</div></div>`;
 }
 
-export function stateAwal(tahanAktif = false, bayarAktif = false) {
+export function stateAwal(tahanAktif = false, bayarAktif = false, profil = null) {
   return {
     keranjang: [],
     hasil: null,
@@ -173,6 +180,8 @@ export function stateAwal(tahanAktif = false, bayarAktif = false) {
     bayarAktif,
     bayar: null,
     struk: null,
+    profil,
+    ukuranStruk: UKURAN_AWAL,
     sibuk: false,
   };
 }
@@ -191,13 +200,17 @@ function selektorFokus(el) {
 // daftar itu baru dimuat lewat `muatTahan()` (dipanggil saat shift terbuka). `saatTahanBerubah(jumlah)`
 // dipanggil setiap jumlah transaksi ditahan berubah.
 // `klienBayar` (opsional, dari bayar.js) mengaktifkan tombol Bayar dan panel pembayaran tunai/QRIS/transfer.
-export function pasangLayarKasir({ wadah, klien, klienTahan, klienBayar, saatSesiBerakhir, saatTahanBerubah }) {
+// `profil` (opsional, {toko?, cabang, kasir}) mengaktifkan pratinjau dan cetak struk 58mm/80mm (struk.js) setelah
+// pembayaran berhasil; `cetak` mengganti pencetak bawaan (iframe + dialog cetak browser), mis. untuk uji.
+export function pasangLayarKasir({
+  wadah, klien, klienTahan, klienBayar, profil = null, cetak = cetakStruk, saatSesiBerakhir, saatTahanBerubah,
+}) {
   const akar = wadah.ownerDocument.createElement("div");
   akar.className = "blocks";
   wadah.replaceChildren(akar);
   const tahanAktif = Boolean(klienTahan);
   const bayarAktif = Boolean(klienBayar);
-  let state = stateAwal(tahanAktif, bayarAktif);
+  let state = stateAwal(tahanAktif, bayarAktif, profil);
   let urutan = 0; // naik tiap pencarian baru: hanya daftar dari pencarian terakhir yang ditampilkan
   let generasi = 0; // naik hanya saat keranjang dikosongkan: respons scan sebelum itu harus dibuang
   let urutanTahan = 0; // naik tiap daftar ditahan berubah: hanya pemuatan terbaru yang boleh menimpa daftar
@@ -445,13 +458,34 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, klienBayar, saatSes
         throw pasti ? err : new GalatApi(`${err.message} Pembayaran mungkin sudah tercatat: tekan Konfirmasi Pembayaran lagi untuk memastikan (tidak akan tercatat dua kali).`, err.status);
       }
       if (basi()) return false;
+      state.struk = { ...hasil, item: state.keranjang };
       state.keranjang = [];
       state.hasil = null;
       state.bayar = null;
-      state.struk = hasil;
       return true;
     });
   }
+
+  // Cetak hanya memakai data struk yang sudah ada di layar; tidak menghubungi server dan boleh diulang.
+  function cetakUlang() {
+    const struk = rakitStruk(state);
+    if (!struk) return;
+    state.galat = "";
+    state.info = "";
+    try {
+      cetak({ dokumen: wadah.ownerDocument, ...struk });
+      state.info = `Struk ${struk.ukuran}mm dikirim ke dialog cetak.`;
+    } catch {
+      state.galat = "Struk tidak dapat dicetak dari browser ini. Coba tekan Cetak Struk lagi.";
+    }
+    gambar("[data-aksi=\"struk-cetak\"]");
+  }
+
+  akar.addEventListener("change", (e) => {
+    if (e.target.id !== "struk-ukuran" || !state.struk || !adalahUkuran(e.target.value)) return;
+    state.ukuranStruk = e.target.value;
+    gambar("#struk-ukuran");
+  });
 
   akar.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -491,6 +525,7 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, klienBayar, saatSes
       state.galat = "";
       return gambar("#kasir-cari");
     }
+    if (aksi === "struk-cetak") return cetakUlang();
     if (aksi === "tahan") return tahanKeranjang();
     if (aksi === "lanjut") return lanjutkan(id);
     if (aksi === "muat-tahan") return muatTahan();
@@ -530,7 +565,8 @@ export function pasangLayarKasir({ wadah, klien, klienTahan, klienBayar, saatSes
     kosongkan() {
       urutan += 1;
       generasi += 1;
-      state = stateAwal(tahanAktif, bayarAktif);
+      const { ukuranStruk } = state; // pilihan ukuran kertas printer tetap berlaku di transaksi berikutnya
+      state = { ...stateAwal(tahanAktif, bayarAktif, profil), ukuranStruk };
       // Tanpa `gambar()`: simpanIsian akan menyalin isian lama dari DOM ke state yang baru.
       if (akar.isConnected) akar.innerHTML = htmlKasir(state);
     },

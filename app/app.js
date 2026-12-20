@@ -69,6 +69,7 @@ function renderApp(sesi) {
       klien: klienKatalog({ token: sesi.token }),
       klienTahan: klienTahan({ token: sesi.token }),
       klienBayar: klienBayar({ token: sesi.token }),
+      profil: { cabang: sesi.cabang, kasir: sesi.nama },
       saatSesiBerakhir,
       saatTahanBerubah: (jumlah) => layarShift?.setDitahan(jumlah),
     });
