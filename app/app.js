@@ -11,12 +11,14 @@ import { klienProduk, pasangLayarProduk } from "./produk.js";
 import { klienRiwayat, pasangLayarRiwayat } from "./riwayat.js";
 import { klienShift, pasangLayarShift } from "./shift.js";
 import { klienStok, pasangLayarStok } from "./stok.js";
+import { klienStokMin, pasangPeringatanStokMin } from "./stokmin.js";
 import { klienTahan } from "./tahan.js";
 import { klienTransfer } from "./transfer.js";
 import { klienVoidRefund, pasangLayarVoidRefund } from "./voidrefund.js";
 
 const $ = (id) => document.getElementById(id);
 const store = window.sessionStorage;
+const PERAN_PERINGATAN_STOK = ["kepala_toko", "owner"];
 
 function isiPilihan(select, opsi) {
   select.replaceChildren(...opsi.map((o) => new Option(o, o)));
@@ -56,6 +58,12 @@ function renderApp(sesi) {
     location.hash = "";
     render();
   };
+  // Kepala Toko dan Owner diperingatkan di layar mana pun; layar Stok sudah menampilkannya sendiri.
+  if (PERAN_PERINGATAN_STOK.includes(sesi.peran) && aktif && aktif.id !== "stok") {
+    pasangPeringatanStokMin({ wadah: $("peringatan-stok"), klien: klienStokMin({ token: sesi.token }), saatSesiBerakhir });
+  } else {
+    $("peringatan-stok").replaceChildren();
+  }
   if (aktif?.id === "cabang") {
     pasangLayarCabang({ wadah: $("isi-layar"), klien: klienCabang({ token: sesi.token }), saatSesiBerakhir });
   } else if (aktif?.id === "pengguna") {
