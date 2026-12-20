@@ -26,6 +26,11 @@ createServer((req, res) => {
     res.end("ok");
     return;
   }
+  if (urlPath === "/api" || urlPath.startsWith("/api/")) {
+    res.writeHead(503, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ error: "Backend API belum terhubung ke pratinjau statis frontend." }));
+    return;
+  }
   const base = path.resolve(rootDir());
   const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
   let target = path.resolve(base, rel);
